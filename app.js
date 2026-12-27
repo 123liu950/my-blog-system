@@ -697,6 +697,22 @@ async function refreshIndex() {
 }
 
 /* ---------------- 管理面板 ---------------- */
+/* 操作进行中：禁用按钮并显示 loading，防止重复点击。返回恢复函数。 */
+function setBusy(btn, busyText) {
+  if (!btn) return () => {};
+  const scope = btn.closest('.admin-row') || btn.parentElement;
+  const btns = scope ? [...scope.querySelectorAll('button')] : [btn];
+  const orig = btn.innerHTML;
+  btns.forEach((b) => { b.disabled = true; });
+  btn.classList.add('is-loading');
+  if (busyText) btn.textContent = busyText;
+  return () => {
+    btns.forEach((b) => { b.disabled = false; });
+    btn.classList.remove('is-loading');
+    btn.innerHTML = orig;
+  };
+}
+
 async function renderAdmin() {
   const pw = await askPassword();
   if (!pw) { location.hash = '#/'; return; }
@@ -779,48 +795,56 @@ async function renderAdmin() {
     if (cats.some((c) => !c.name || !/^[a-z0-9][a-z0-9-_]*$/.test(c.slug))) {
       toast('分类名不能为空，slug 只能用小写字母/数字/-/_'); return;
     }
+    const done = setBusy($('btnSaveCats'), '部署中…');
     $('catStatus').textContent = '正在提交…';
     const data = await adminCall('save_categories', { categories: cats });
-    if (!data) { $('catStatus').textContent = ''; return; }
+    if (!data) { $('catStatus').textContent = ''; done(); return; }
     $('catStatus').textContent = '已提交，部署中…';
     const ok = await pollIndex((idx) =>
       idx.categories.length === cats.length &&
       cats.every((c) => idx.categories.some((x) => x.slug === c.slug && x.name === c.name)));
     toast(ok ? '分类已上线' : '已提交，稍后刷新查看');
+    done();
     if (ok) renderAdmin();
   });
 
   els.view.querySelectorAll('#postRows .admin-row').forEach((row) => {
     const category = row.dataset.cat, slug = row.dataset.slug;
-    row.querySelector('.p-edit').addEventListener('click', async () => {
+    row.querySelector('.p-edit').addEventListener('click', async (e) => {
+      const done = setBusy(e.currentTarget, '加载中…');
       const data = await adminCall('get_post', { category, slug });
+      done();
       if (data) openEditor(data.post, { category, slug });
     });
-    row.querySelector('.p-toggle').addEventListener('click', async () => {
+    row.querySelector('.p-toggle').addEventListener('click', async (e) => {
+      const done = setBusy(e.currentTarget, '部署中…');
       const data = await adminCall('get_post', { category, slug });
-      if (!data) return;
+      if (!data) { done(); return; }
       const post = data.post;
       post.status = post.status === 'draft' ? 'published' : 'draft';
       $('postStatus').textContent = '正在提交…';
       const saved = await adminCall('save_post', { post, original: { category, slug } });
-      if (!saved) { $('postStatus').textContent = ''; return; }
+      if (!saved) { $('postStatus').textContent = ''; done(); return; }
       $('postStatus').textContent = '已提交，部署中…';
       const ok = await pollIndex((idx) => {
         const p = idx.posts.find((x) => x.category === category && x.slug === slug);
         return p && p.status === post.status;
       });
       toast(ok ? '状态已更新并上线' : '已提交，稍后刷新查看');
+      done();
       if (ok) renderAdmin();
     });
-    row.querySelector('.p-del').addEventListener('click', async () => {
+    row.querySelector('.p-del').addEventListener('click', async (e) => {
       if (!confirm('确定删除这篇文章？删除后自动部署下线（仓库历史里可恢复）。')) return;
+      const done = setBusy(e.currentTarget, '删除中…');
       $('postStatus').textContent = '正在删除…';
       const data = await adminCall('delete_post', { category, slug });
-      if (!data) { $('postStatus').textContent = ''; return; }
+      if (!data) { $('postStatus').textContent = ''; done(); return; }
       $('postStatus').textContent = '已删除，部署中…';
       const ok = await pollIndex((idx) =>
         !idx.posts.some((x) => x.category === category && x.slug === slug));
       toast(ok ? '文章已删除并下线' : '已提交，稍后刷新查看');
+      done();
       if (ok) renderAdmin();
     });
   });
@@ -905,7 +929,7 @@ $('btnEditorSave').addEventListener('click', async () => {
   if (!post.title) { toast('标题不能为空'); return; }
   if (!/^[a-z0-9][a-z0-9-_]*$/.test(post.slug)) { toast('slug 只能用小写字母/数字/-/_'); return; }
   const btn = $('btnEditorSave');
-  btn.disabled = true;
+  const done = setBusy(btn, '部署中…');
   editorEls.status.textContent = '正在提交…';
   try {
     const data = await adminCall('save_post',
@@ -925,7 +949,7 @@ $('btnEditorSave').addEventListener('click', async () => {
     } else {
       editorEls.status.textContent = '已提交，但未确认上线，请稍后刷新查看';
     }
-  } finally { btn.disabled = false; }
+  } finally { done(); }
 });
 
 /* ---------------- 图片上传（压缩 -> base64 -> api 存仓库） ---------------- */
