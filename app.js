@@ -603,8 +603,9 @@ function syncTabs() {
     '<div class="editor-tab' + (t.route === hash ? ' active' : '') + '" role="tab" draggable="true" data-route="' +
     escapeHtml(t.route) + '" title="' + escapeHtml(t.title) + '">' +
     '<span class="tab-title">' + escapeHtml(t.title) + '</span>' +
-    '<button class="tab-close" type="button" data-close="' + escapeHtml(t.route) +
-    '" aria-label="关闭标签页">×</button></div>').join('');
+    (t.route === '#/' ? '' :
+      '<button class="tab-close" type="button" data-close="' + escapeHtml(t.route) +
+      '" aria-label="关闭标签页">×</button>') + '</div>').join('');
   const active = els.tabbar.querySelector('.editor-tab.active');
   if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -667,6 +668,53 @@ els.tabbar.addEventListener('click', (e) => {
   const tab = e.target.closest('.editor-tab');
   if (tab && tab.dataset.route !== routeHash(state.route)) location.hash = tab.dataset.route;
 });
+
+
+/* 标签页右键菜单：关闭其他/左侧/右侧/全部（首页特殊：不被批量关闭） */
+const tabMenu = document.createElement('div');
+tabMenu.className = 'tab-context-menu';
+tabMenu.hidden = true;
+document.body.appendChild(tabMenu);
+function hideTabMenu() { tabMenu.hidden = true; }
+function closeTabsWhere(keepFn, focusRoute) {
+  const cur = routeHash(state.route);
+  state.tabs = state.tabs.filter((t) => t.route === '#/' || keepFn(t));
+  if (!state.tabs.length) state.tabs = [{ route: '#/', title: '首页' }];
+  saveTabs();
+  if (!state.tabs.some((t) => t.route === cur)) {
+    location.hash = focusRoute && state.tabs.some((t) => t.route === focusRoute)
+      ? focusRoute : state.tabs[state.tabs.length - 1].route;
+  } else syncTabs();
+}
+els.tabbar.addEventListener('contextmenu', (e) => {
+  const tab = e.target.closest('.editor-tab');
+  if (!tab) return;
+  e.preventDefault();
+  const route = tab.dataset.route;
+  const idx = state.tabs.findIndex((t) => t.route === route);
+  const isHome = route === '#/';
+  const items = [
+    ['关闭', () => closeTabsWhere((t) => t.route !== route), isHome],
+    ['关闭其他', () => closeTabsWhere((t) => t.route === route, route), false],
+    ['关闭左侧', () => closeTabsWhere((t) => state.tabs.indexOf(t) >= idx, route),
+      !state.tabs.slice(0, idx).some((t) => t.route !== '#/')],
+    ['关闭右侧', () => closeTabsWhere((t) => state.tabs.indexOf(t) <= idx, route),
+      !state.tabs.slice(idx + 1).some((t) => t.route !== '#/')],
+    ['关闭全部', () => closeTabsWhere(() => false, '#/'), false],
+  ];
+  tabMenu.innerHTML = items.map(([label], i) =>
+    '<button type="button" data-i="' + i + '"' + (items[i][2] ? ' disabled' : '') + '>' +
+    label + (label === '关闭' && isHome ? '（首页常驻）' : '') + '</button>').join('');
+  tabMenu.hidden = false;
+  const mw = 170, mh = items.length * 34 + 8;
+  tabMenu.style.left = Math.min(e.clientX, innerWidth - mw - 8) + 'px';
+  tabMenu.style.top = Math.min(e.clientY, innerHeight - mh - 8) + 'px';
+  tabMenu.querySelectorAll('button').forEach((btn) =>
+    btn.addEventListener('click', () => { hideTabMenu(); items[+btn.dataset.i][1](); }));
+});
+document.addEventListener('click', (e) => { if (!tabMenu.contains(e.target)) hideTabMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTabMenu(); });
+window.addEventListener('resize', hideTabMenu);
 
 /* 状态栏 */
 function renderStatus() {

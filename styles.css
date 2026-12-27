@@ -505,3 +505,15 @@ body.sidebar-collapsed .sidebar { display: none; }
 .editor-tab { cursor: grab; }
 .editor-tab.dragging { opacity: .45; }
 .editor-tab.drag-over { box-shadow: inset 2px 0 0 var(--accent); }
+
+.tab-context-menu {
+  position: fixed; z-index: 90; min-width: 170px; padding: 4px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.18);
+}
+.tab-context-menu button {
+  display: block; width: 100%; text-align: left; padding: 7px 12px;
+  font-size: 13px; color: var(--text); border-radius: 4px;
+}
+.tab-context-menu button:hover:not(:disabled) { background: var(--hover); }
+.tab-context-menu button:disabled { color: var(--text-3); cursor: not-allowed; }
