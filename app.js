@@ -499,6 +499,7 @@ function setActiveOutline(id) {
 }
 let spyRaf = null;
 els.main.addEventListener('scroll', () => {
+  updateStatusEdit();
   if (spyRaf) return;
   spyRaf = requestAnimationFrame(() => {
     spyRaf = null;
@@ -605,6 +606,10 @@ function cycleTheme() {
 $('themeBtn').addEventListener('click', cycleTheme);
 $('statusTheme').addEventListener('click', cycleTheme);
 $('statusRedeploy').addEventListener('click', () => redeploy());
+$('statusEdit').addEventListener('click', () => { if (state.currentPost) openEditorFor(state.currentPost); });
+function updateStatusEdit() {
+  $('statusEdit').hidden = !(state.currentPost && els.main.scrollTop > 240);
+}
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
@@ -693,7 +698,7 @@ async function renderPost(category, slug) {
       '<footer class="page-footer">代码回音 · 记录学习，听见回音</footer>';
     enhanceCodeBlocks($('noteBody'));
     state.headings = post.headings || [];
-    renderOutline(); renderCatTree(); renderStatus();
+    renderOutline(); renderCatTree(); renderStatus(); updateStatusEdit();
     $('btnOutline').addEventListener('click', () => setPanel('outline'));
     $('btnEdit').addEventListener('click', () => openEditorFor(post));
     els.main.scrollTop = 0;
@@ -726,7 +731,7 @@ function route() {
   }
   document.querySelectorAll('.act-btn[data-route]').forEach((b) =>
     b.classList.toggle('active', b.dataset.route === routeHash(state.route)));
-  syncTabs(); renderCatTree(); renderTagCloud(); renderStatus();
+  syncTabs(); renderCatTree(); renderTagCloud(); renderStatus(); updateStatusEdit();
   const r = state.route;
   if (r.name === 'home') renderHome();
   else if (r.name === 'category') renderCategory(r.category);
