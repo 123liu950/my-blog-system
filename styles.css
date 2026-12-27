@@ -1054,3 +1054,14 @@ body::after {
   .cat-card:hover, .prev-next a:hover, .action-btn:hover, .topbar-btn:hover,
   .float-btn:hover, .tag-chip:hover { transform: none; }
 }
+
+/* 列表标题过滤 */
+.list-filter { margin: 0 0 14px; }
+.list-filter input, .admin-filters input[type="search"] {
+  width: 100%; max-width: 420px; min-height: 44px; padding: 10px 16px;
+  border-radius: 999px; border: 1px solid var(--border);
+  background: var(--card); color: var(--text); font: inherit; font-size: 15px;
+  backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5);
+}
+.list-filter input::placeholder, .admin-filters input[type="search"]::placeholder { color: var(--placeholder); opacity: 1; }
+.admin-filters input[type="search"] { width: auto; flex: 1 1 200px; }

@@ -63,6 +63,22 @@ function postListHtml(posts, showCategory) {
     escapeHtml(p.date || '') + '</span></a>').join('') + '</div>';
 }
 
+
+/* 列表标题过滤：输入框 + 容器，实时按 title 包含匹配（不区分大小写） */
+function titleFilterHtml(id, placeholder) {
+  return '<div class="list-filter"><input id="' + id + '" type="search" placeholder="' +
+    placeholder + '" aria-label="按标题过滤"></div>';
+}
+function bindTitleFilter(inputId, getPosts, renderList) {
+  const input = $(inputId);
+  if (!input) return;
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    const all = getPosts();
+    renderList(q ? all.filter((p) => p.title.toLowerCase().includes(q)) : all, q);
+  });
+}
+
 /* highlight:start — 零依赖语法高亮（运行时对代码块做，不改数据、不改原文）
    顺序扫描：注释/字符串先于关键字判定，字符串里的 #、注释里的引号不会误判。
    输出仅在原文外包 <span class="tok-*">，textContent 与原文逐字一致。 */
@@ -469,8 +485,12 @@ function renderHome() {
       '<a class="card cat-card" href="#/category/' + c.slug + '"><h3>' + escapeHtml(c.name) +
       '</h3><p>' + escapeHtml(c.desc || '') + '</p><div class="cat-count">共 ' + c.count + ' 篇</div></a>'
     ).join('') + '</div>' +
-    '<h2 class="section-title">最新文章</h2>' + postListHtml(latest, true) +
+    '<h2 class="section-title">最新文章</h2>' + titleFilterHtml('fltLatest', '按标题过滤全部文章…') +
+    '<div id="latestList">' + postListHtml(latest, true) + '</div>' +
     '<footer class="page-footer">' + escapeHtml(blog.name) + ' · ' + escapeHtml(blog.subtitle) + '</footer>';
+  bindTitleFilter('fltLatest',
+    () => [...publishedPosts()].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.order - a.order),
+    (posts, q) => { $('latestList').innerHTML = postListHtml(q ? posts : posts.slice(0, 20), true); });
 }
 function renderCategory(slug) {
   const cat = categoryOf(slug);
@@ -479,7 +499,10 @@ function renderCategory(slug) {
   els.view.innerHTML =
     '<section class="card list-head"><h1>' + escapeHtml(cat.name) + '</h1><p>' +
     escapeHtml(cat.desc || '') + '（共 ' + posts.length + ' 篇）</p></section>' +
-    postListHtml(posts, false);
+    titleFilterHtml('fltCatPosts', '按标题过滤本分类…') +
+    '<div id="catPostList">' + postListHtml(posts, false) + '</div>';
+  bindTitleFilter('fltCatPosts', () => posts,
+    (list) => { $('catPostList').innerHTML = postListHtml(list, false); });
 }
 function renderTags() {
   els.view.innerHTML = '<section class="card list-head"><h1>标签</h1></section>' +
@@ -747,6 +770,7 @@ async function renderAdmin() {
     '<select id="fltStatus"><option value="">全部状态</option>' +
     '<option value="published"' + (f.status === 'published' ? ' selected' : '') + '>已发布</option>' +
     '<option value="draft"' + (f.status === 'draft' ? ' selected' : '') + '>草稿</option></select>' +
+    '<input id="fltTitle" type="search" placeholder="按标题过滤…" aria-label="按标题过滤文章">' +
     '<span id="postStatus" class="editor-status"></span></div><div id="postRows">' +
     filtered.map((p) =>
       '<div class="admin-row" data-cat="' + p.category + '" data-slug="' + p.slug + '">' +
@@ -764,6 +788,16 @@ async function renderAdmin() {
   $('btnAdminRedeploy').addEventListener('click', redeploy);
   $('fltCat').addEventListener('change', (e) => { state.adminFilter.category = e.target.value; renderAdmin(); });
   $('fltStatus').addEventListener('change', (e) => { state.adminFilter.status = e.target.value; renderAdmin(); });
+  $('fltTitle').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    let shown = 0;
+    els.view.querySelectorAll('#postRows .admin-row').forEach((row) => {
+      const hit = !q || row.querySelector('.admin-post-title').textContent.toLowerCase().includes(q);
+      row.style.display = hit ? '' : 'none';
+      if (hit) shown++;
+    });
+    $('postStatus').textContent = q ? '匹配 ' + shown + ' 篇' : '';
+  });
 
   $('btnAddCat').addEventListener('click', () => {
     const row = document.createElement('div');
