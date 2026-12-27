@@ -27,6 +27,7 @@ const state = {
   panel: 'explorer', expandedCats: {}, treeFilter: '', tabs: [],
   searchIndex: null, searchLoading: null, searchActive: -1,
   loadSeq: 0,
+  postCache: new Map(), // 文章 JSON 内存缓存，tab 切换不重复请求
   editing: null,          // {original: {category, slug} | null}
   uploadedPreviews: {},   // '/assets/x.jpg' -> dataURL（部署前预览）
   adminFilter: { category: '', status: '', title: '' },
@@ -810,10 +811,13 @@ function renderTag(tag) {
 
 async function renderPost(category, slug) {
   const seq = ++state.loadSeq;
-  els.view.innerHTML = '<p class="loading">正在加载文章…</p>';
+  const cacheKey = category + '/' + slug;
+  const cached = state.postCache.get(cacheKey);
+  if (!cached) els.view.innerHTML = '<p class="loading">正在加载文章…</p>';
   try {
-    const post = await fetchJson('data/posts/' + category + '/' + slug + '.json');
+    const post = cached || await fetchJson('data/posts/' + cacheKey + '.json');
     if (seq !== state.loadSeq) return;
+    state.postCache.set(cacheKey, post);
     state.currentPost = post;
     document.title = post.title + ' · 代码回音';
     const cat = categoryOf(category);
@@ -985,6 +989,7 @@ async function pollIndex(predicate, timeoutMs) {
   return false;
 }
 async function refreshIndex() {
+  state.postCache.clear();
   state.index = await fetchJson('data/index.json?t=' + Date.now());
   state.searchIndex = null; state.searchLoading = null;
   renderCatTree(); renderTagCloud(); renderStatus();
