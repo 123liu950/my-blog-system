@@ -52,3 +52,5 @@ node tests/test_api.js
 
 正文是纯文本 Markdown + frontmatter，天然带 Git 版本历史与备份，迁移无锁定。
 文章到几千篇时搜索索引可改分片；评论/阅读量等动态功能再接免费档数据库，正文仍留 Git。
+
+<!-- favicon 已添加 -->
