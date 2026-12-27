@@ -600,7 +600,7 @@ function syncTabs() {
   else state.tabs.push({ route: hash, title });
   saveTabs();
   els.tabbar.innerHTML = state.tabs.map((t) =>
-    '<div class="editor-tab' + (t.route === hash ? ' active' : '') + '" role="tab" data-route="' +
+    '<div class="editor-tab' + (t.route === hash ? ' active' : '') + '" role="tab" draggable="true" data-route="' +
     escapeHtml(t.route) + '" title="' + escapeHtml(t.title) + '">' +
     '<span class="tab-title">' + escapeHtml(t.title) + '</span>' +
     '<button class="tab-close" type="button" data-close="' + escapeHtml(t.route) +
@@ -608,6 +608,47 @@ function syncTabs() {
   const active = els.tabbar.querySelector('.editor-tab.active');
   if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
+/* 标签页拖动排序 */
+let dragTabRoute = null;
+els.tabbar.addEventListener('dragstart', (e) => {
+  const tab = e.target.closest('.editor-tab');
+  if (!tab) return;
+  dragTabRoute = tab.dataset.route;
+  tab.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', dragTabRoute); } catch (err) {}
+});
+els.tabbar.addEventListener('dragover', (e) => {
+  if (!dragTabRoute) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const tab = e.target.closest('.editor-tab');
+  els.tabbar.querySelectorAll('.editor-tab').forEach((t) =>
+    t.classList.toggle('drag-over', t === tab && t.dataset.route !== dragTabRoute));
+});
+els.tabbar.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const tab = e.target.closest('.editor-tab');
+  if (dragTabRoute && tab && tab.dataset.route !== dragTabRoute) {
+    const from = state.tabs.findIndex((t) => t.route === dragTabRoute);
+    const to = state.tabs.findIndex((t) => t.route === tab.dataset.route);
+    if (from > -1 && to > -1) {
+      const rect = tab.getBoundingClientRect();
+      const after = e.clientX > rect.left + rect.width / 2;
+      const [moved] = state.tabs.splice(from, 1);
+      let insert = state.tabs.findIndex((t) => t.route === tab.dataset.route);
+      if (after) insert++;
+      state.tabs.splice(insert, 0, moved);
+      saveTabs(); syncTabs();
+    }
+  }
+  dragTabRoute = null;
+});
+els.tabbar.addEventListener('dragend', () => {
+  dragTabRoute = null;
+  els.tabbar.querySelectorAll('.editor-tab').forEach((t) =>
+    t.classList.remove('dragging', 'drag-over'));
+});
 els.tabbar.addEventListener('click', (e) => {
   const close = e.target.closest('[data-close]');
   if (close) {
