@@ -737,9 +737,6 @@ async function renderPost(category, slug) {
       '<div class="note-meta"><span class="meta-item">分类 <b><a href="#/category/' + category + '">' +
       escapeHtml(cat ? cat.name : category) + '</a></b></span>' +
       (post.date ? '<span class="meta-item">日期 <b>' + escapeHtml(post.date) + '</b></span>' : '') + '</div>' +
-      '<div class="head-actions">' +
-      '<button id="btnOutline" class="action-btn" type="button">大纲</button>' +
-      '<button id="btnEdit" class="action-btn" type="button">编辑正文</button></div>' +
       '</section>' +
       '<article class="card body-card"><div id="noteBody" class="note-body">' + post.html + '</div></article>' +
       '<div class="prev-next">' + pn(post.prev, '← 上一篇', '') + pn(post.next, '下一篇 →', 'pn-next') + '</div>' +
@@ -747,8 +744,6 @@ async function renderPost(category, slug) {
     enhanceCodeBlocks($('noteBody'));
     state.headings = post.headings || [];
     renderOutline(); renderCatTree(); renderStatus(); updateStatusEdit();
-    $('btnOutline').addEventListener('click', () => setPanel('outline'));
-    $('btnEdit').addEventListener('click', () => openEditorFor(post));
     els.main.scrollTop = 0;
   } catch (err) {
     if (seq !== state.loadSeq) return;
