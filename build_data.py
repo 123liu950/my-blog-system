@@ -405,12 +405,53 @@ def main():
     cat_order = {c["slug"]: i for i, c in enumerate(categories)}
     posts.sort(key=lambda p: (cat_order.get(p["category"], 999), p["order"], p["date"], p["slug"]))
 
+def _write_favicon_png(path, size):
+    """纯标准库生成 favicon PNG：蓝紫渐变圆角底 + 白色 </>（与 favicon.svg 一致）。"""
+    import struct, zlib
+    c1, c2, c3 = (56, 189, 248), (129, 140, 248), (232, 121, 249)
+    def grad(t):
+        if t < .55:
+            u = t / .55; return tuple(int(c1[i] + (c2[i] - c1[i]) * u) for i in range(3))
+        u = (t - .55) / .45; return tuple(int(c2[i] + (c3[i] - c2[i]) * u) for i in range(3))
+    def seg_dist(px, py, ax, ay, bx, by):
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+        return ((px - (ax + t * dx)) ** 2 + (py - (ay + t * dy)) ** 2) ** .5
+    r = size * 15 / 64; half = size * 2.75 / 64
+    segs = [(25, 20, 13, 32), (13, 32, 25, 44), (39, 20, 51, 32), (51, 32, 39, 44)]
+    rows = []
+    for y in range(size):
+        row = bytearray([0])
+        for x in range(size):
+            # 圆角 alpha（简单抗锯齿：边缘 1px 过渡）
+            cx = min(max(x, r), size - 1 - r); cy = min(max(y, r), size - 1 - r)
+            dcorner = ((x - cx) ** 2 + (y - cy) ** 2) ** .5
+            alpha = 255 if dcorner <= r - .5 else (0 if dcorner >= r + .5 else int(255 * (r + .5 - dcorner)))
+            gx, gy = x * 64 / size, y * 64 / size
+            if min(seg_dist(gx, gy, *s) for s in segs) <= half:
+                rgb = (255, 255, 255)
+            else:
+                rgb = grad((x + y) / (2 * (size - 1)))
+            row += bytes(rgb + (alpha,))
+        rows.append(bytes(row))
+    def chunk(tag, data):
+        c = struct.pack(">I", len(data)) + tag + data
+        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    png = (b"\x89PNG\r\n\x1a\n"
+           + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(b"".join(rows), 9))
+           + chunk(b"IEND", b""))
+    path.write_bytes(png)
+
+
     dist = ROOT / "dist"
     if dist.exists():
         shutil.rmtree(dist)
     (dist / "data/posts").mkdir(parents=True)
-    for name in ("index.html", "styles.css", "app.js", "favicon.svg", "favicon-32.png", "apple-touch-icon.png"):
+    for name in ("index.html", "styles.css", "app.js", "favicon.svg"):
         shutil.copyfile(ROOT / name, dist / name)
+    _write_favicon_png(dist / "favicon-32.png", 32)
+    _write_favicon_png(dist / "apple-touch-icon.png", 180)
     assets_src = ROOT / "content/assets"
     if assets_src.exists():
         shutil.copytree(assets_src, dist / "assets",
