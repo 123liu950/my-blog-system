@@ -740,7 +740,7 @@ async function renderPost(category, slug) {
       '<div class="head-actions">' +
       '<button id="btnOutline" class="action-btn" type="button">大纲</button>' +
       '<button id="btnEdit" class="action-btn" type="button">编辑正文</button></div>' +
-      '<nav class="tabs"><span class="tab tab-active">笔记</span></nav></section>' +
+      '</section>' +
       '<article class="card body-card"><div id="noteBody" class="note-body">' + post.html + '</div></article>' +
       '<div class="prev-next">' + pn(post.prev, '← 上一篇', '') + pn(post.next, '下一篇 →', 'pn-next') + '</div>' +
       '<footer class="page-footer">代码回音 · 记录学习，听见回音</footer>';
