@@ -116,6 +116,36 @@
     <label><span class="field-label">状态 <span class="info-tip tip-below" tabindex="0" data-tip="已发布=前台可见；草稿=只在管理页可见，前台不显示">ⓘ</span></span><select id="fStatus"><option value="published">已发布</option><option value="draft">草稿</option></select></label>
     <label><span class="field-label">排序 <span class="info-tip tip-below" tabindex="0" data-tip="分类内的排列顺序，数字越小越靠前，也决定上一篇/下一篇；新建默认排在最后">ⓘ</span></span><input id="fOrder" type="number" step="1"></label>
   </div>
+  <div class="md-toolbar" role="toolbar" aria-label="Markdown 格式工具栏">
+    <button type="button" class="md-btn" data-md="bold" title="加粗"><b>B</b></button>
+    <button type="button" class="md-btn" data-md="italic" title="斜体"><i>I</i></button>
+    <button type="button" class="md-btn" data-md="underline" title="下划线"><u>U</u></button>
+    <button type="button" class="md-btn" data-md="strike" title="删除线"><s>S</s></button>
+    <span class="md-sep"></span>
+    <span class="md-heading-wrap">
+      <button type="button" class="md-btn" data-md="heading" title="标题">H<span class="md-caret">▾</span></button>
+      <span class="md-heading-menu" hidden>
+        <button type="button" data-heading="1">H1 一级标题</button>
+        <button type="button" data-heading="2">H2 二级标题</button>
+        <button type="button" data-heading="3">H3 三级标题</button>
+      </span>
+    </span>
+    <button type="button" class="md-btn" data-md="sup" title="上标">x<sup>2</sup></button>
+    <button type="button" class="md-btn" data-md="sub" title="下标">x<sub>2</sub></button>
+    <button type="button" class="md-btn" data-md="quote" title="引用">❝</button>
+    <span class="md-sep"></span>
+    <button type="button" class="md-btn md-mono" data-md="code" title="行内代码">&lt;/&gt;</button>
+    <button type="button" class="md-btn md-mono" data-md="codeblock" title="代码块">```</button>
+    <button type="button" class="md-btn" data-md="link" title="链接"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
+    <button type="button" class="md-btn" data-md="image" title="插入图片（上传）"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></button>
+    <button type="button" class="md-btn" data-md="table" title="表格"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9.3h18M3 14.7h18M9 4v16M15 4v16"/></svg></button>
+    <span class="md-sep"></span>
+    <button type="button" class="md-btn" data-md="ul" title="无序列表"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg></button>
+    <button type="button" class="md-btn" data-md="ol" title="有序列表"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 4v4M3 8h2M3.5 12.5 5 11v7M3.5 15.5h3"/></svg></button>
+    <button type="button" class="md-btn" data-md="task" title="任务列表"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7" height="7" rx="1"/><path d="m4.5 7.5 1.5 1.5 2.5-3"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M13 7.5h8M13 17.5h8"/></svg></button>
+    <span class="md-sep"></span>
+    <button type="button" class="md-btn" data-md="hr" title="分割线">—</button>
+  </div>
   <div class="editor-grid">
     <textarea id="editorText" class="editor-text" spellcheck="false" aria-label="Markdown 正文" placeholder="Markdown 正文（可粘贴/拖拽图片上传）"></textarea>
     <div id="editorPreview" class="note-body editor-preview"></div>

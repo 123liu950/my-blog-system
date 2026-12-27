@@ -60,6 +60,8 @@ def render_inline(text):
     text = re.sub(r"(`+)(.+?)\1", stash_code, text, flags=re.S)
     # 2) 转义其余文本（正文里的 < > & 不能破坏 HTML）
     text = html_mod.escape(text, quote=False)
+    # 2.5) 白名单还原无属性的 <u>/<sup>/<sub>（工具栏下划线/上下标）
+    text = re.sub(r"&lt;(/?)(u|sup|sub)&gt;", r"<\1\2>", text)
     # 3) 图片 / 链接（本批笔记无图片，仍支持）
     def img(m):
         alt, url = m.group(1), m.group(2).strip()
@@ -92,6 +94,7 @@ def plain_inline(text):
     text = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"(\*\*|__|~~)(.+?)\1", r"\2", text, flags=re.S)
+    text = re.sub(r"</?(?:u|sup|sub)>", "", text)
     text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", text)
     return text.strip()
 

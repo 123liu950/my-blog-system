@@ -366,6 +366,7 @@ function renderInlinePreview(text) {
     return '\x00' + (codes.length - 1) + '\x00';
   });
   text = escapeHtml(text);
+  text = text.replace(/&lt;(\/?)(u|sup|sub)&gt;/g, '<$1$2>');
   text = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1">');
   text = text.replace(/\[([^\]]+)\]\((https?:[^)]+|#[^)]*|\/[^)]*)\)/g,
     '<a href="$2" target="_blank" rel="noopener">$1</a>');
@@ -425,9 +426,15 @@ function renderMarkdownPreview(md) {
         items.push({ indent: m[1].length, text: m[3] }); i++;
       }
       const base = items[0].indent;
-      out.push('<' + (ordered ? 'ol' : 'ul') + '>' + items.map((it) =>
-        '<li' + (it.indent > base ? ' style="margin-left:' + (it.indent - base) * 10 + 'px"' : '') + '>' +
-        renderInlinePreview(it.text) + '</li>').join('') + '</' + (ordered ? 'ol' : 'ul') + '>');
+      out.push('<' + (ordered ? 'ol' : 'ul') + '>' + items.map((it) => {
+        const task = it.text.match(/^\[([ xX])\]\s+(.*)$/);
+        const body = task
+          ? '<input type="checkbox" disabled' + (task[1].toLowerCase() === 'x' ? ' checked' : '') + '> ' +
+            renderInlinePreview(task[2])
+          : renderInlinePreview(it.text);
+        return '<li' + (it.indent > base ? ' style="margin-left:' + (it.indent - base) * 10 + 'px"' : '') + '>' +
+          body + '</li>';
+      }).join('') + '</' + (ordered ? 'ol' : 'ul') + '>');
       continue;
     }
     const buf = [t]; i++;
@@ -1260,6 +1267,117 @@ editorEls.text.addEventListener('input', () => {
   clearTimeout(previewTimer);
   previewTimer = setTimeout(refreshPreview, 200);
 });
+
+/* ---------------- Markdown 格式工具栏 ---------------- */
+function mdReplace(start, end, text, selStart, selEnd) {
+  const ta = editorEls.text;
+  ta.focus();
+  ta.setSelectionRange(start, end);
+  // execCommand 保留撤销栈；不可用时退回 setRangeText
+  if (!document.execCommand('insertText', false, text)) {
+    ta.setRangeText(text, start, end, 'end');
+  }
+  ta.setSelectionRange(selStart, selEnd);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+function mdWrap(before, after, placeholder) {
+  const ta = editorEls.text;
+  const { selectionStart: s, selectionEnd: e, value } = ta;
+  const sel = value.slice(s, e) || placeholder;
+  mdReplace(s, e, before + sel + after, s + before.length, s + before.length + sel.length);
+}
+/* 行首类：对选中覆盖的每一行加/去前缀。prefix(i) 返回第 i 行前缀；stripRe 匹配已有前缀 */
+function mdLinePrefix(prefix, stripRe, placeholder, noToggle) {
+  const ta = editorEls.text;
+  const { selectionStart: s, selectionEnd: e, value } = ta;
+  const lineStart = value.lastIndexOf('\n', s - 1) + 1;
+  let lineEnd = value.indexOf('\n', e);
+  if (lineEnd === -1) lineEnd = value.length;
+  // 选区正好结束在行首时不处理最后一行
+  if (e > s && value[e - 1] === '\n') lineEnd = e - 1;
+  const block = value.slice(lineStart, lineEnd);
+  if (!block) {
+    const p = prefix(0);
+    mdReplace(lineStart, lineEnd, p + placeholder,
+      lineStart + p.length, lineStart + p.length + placeholder.length);
+    return;
+  }
+  const lines = block.split('\n');
+  const allPrefixed = !noToggle && stripRe && lines.every((l) => !l.trim() || stripRe.test(l));
+  const out = lines.map((l, i) => {
+    if (!l.trim() && lines.length > 1) return l;
+    const bare = stripRe ? l.replace(stripRe, '') : l;
+    return allPrefixed ? bare : prefix(i) + bare;
+  }).join('\n');
+  mdReplace(lineStart, lineEnd, out, lineStart, lineStart + out.length);
+}
+function mdInsertBlock(text, selOffset, selLength) {
+  const ta = editorEls.text;
+  const { selectionStart: s, selectionEnd: e, value } = ta;
+  const before = s > 0 && value[s - 1] !== '\n' ? '\n\n' : (s > 1 && value[s - 2] !== '\n' ? '\n' : '');
+  const after = e < value.length && value[e] !== '\n' ? '\n\n' : (e + 1 < value.length && value[e + 1] !== '\n' ? '\n' : '');
+  mdReplace(s, e, before + text + after,
+    s + before.length + selOffset, s + before.length + selOffset + selLength);
+}
+const MD_ACTIONS = {
+  bold: () => mdWrap('**', '**', '加粗文字'),
+  italic: () => mdWrap('*', '*', '斜体文字'),
+  underline: () => mdWrap('<u>', '</u>', '下划线文字'),
+  strike: () => mdWrap('~~', '~~', '删除线文字'),
+  sup: () => mdWrap('<sup>', '</sup>', '上标'),
+  sub: () => mdWrap('<sub>', '</sub>', '下标'),
+  code: () => mdWrap('`', '`', 'code'),
+  quote: () => mdLinePrefix(() => '> ', /^>\s?/, '引用文字'),
+  ul: () => mdLinePrefix(() => '- ', /^[-*+]\s+/, '列表项'),
+  ol: () => mdLinePrefix((i) => (i + 1) + '. ', /^\d{1,3}[.)]\s+/, '列表项'),
+  task: () => mdLinePrefix(() => '- [ ] ', /^[-*+]\s+\[[ xX]\]\s+/, '待办事项'),
+  codeblock: () => {
+    const ta = editorEls.text;
+    const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd) || '代码';
+    mdInsertBlock('```\n' + sel + '\n```', 4, sel.length);
+  },
+  link: () => {
+    const ta = editorEls.text;
+    const { selectionStart: s, selectionEnd: e, value } = ta;
+    const sel = value.slice(s, e);
+    if (sel) mdReplace(s, e, '[' + sel + '](https://)', s + sel.length + 3, s + sel.length + 11);
+    else mdReplace(s, e, '[链接文字](https://)', s + 1, s + 5);
+  },
+  image: () => $('imageFile').click(),
+  table: () => mdInsertBlock(
+    '| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |\n| 内容 | 内容 | 内容 |', 2, 2),
+  hr: () => mdInsertBlock('---', 3, 0),
+};
+document.querySelectorAll('.md-toolbar [data-md]').forEach((btn) => {
+  btn.addEventListener('mousedown', (e) => e.preventDefault()); // 不抢 textarea 选区
+  btn.addEventListener('click', () => {
+    if (btn.dataset.md === 'heading') {
+      const menu = document.querySelector('.md-heading-menu');
+      const r = btn.getBoundingClientRect();
+      menu.style.position = 'fixed';
+      menu.style.left = r.left + 'px';
+      menu.style.top = (r.bottom + 6) + 'px';
+      menu.hidden = !menu.hidden;
+      return;
+    }
+    MD_ACTIONS[btn.dataset.md]();
+  });
+});
+document.querySelectorAll('.md-heading-menu [data-heading]').forEach((btn) => {
+  btn.addEventListener('mousedown', (e) => e.preventDefault());
+  btn.addEventListener('click', () => {
+    document.querySelector('.md-heading-menu').hidden = true;
+    const level = +btn.dataset.heading;
+    mdLinePrefix(() => '#'.repeat(level) + ' ', /^#{1,6}\s+/, '标题', true);
+  });
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.md-heading-wrap')) {
+    const menu = document.querySelector('.md-heading-menu');
+    if (menu) menu.hidden = true;
+  }
+});
+
 
 $('btnEditorSave').addEventListener('click', async () => {
   const post = {
