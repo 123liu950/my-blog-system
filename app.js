@@ -29,7 +29,7 @@ const state = {
   loadSeq: 0,
   editing: null,          // {original: {category, slug} | null}
   uploadedPreviews: {},   // '/assets/x.jpg' -> dataURL（部署前预览）
-  adminFilter: { category: '', status: '' },
+  adminFilter: { category: '', status: '', title: '' },
 };
 
 /* ---------------- 工具 ---------------- */
@@ -79,6 +79,50 @@ function bindTitleFilter(inputId, getPosts, renderList) {
     const all = getPosts();
     renderList(q ? all.filter((p) => p.title.toLowerCase().includes(q)) : all, q);
   });
+}
+
+/* ---------------- 分页（每页 20 条） ----------------
+   mountPagedList(containerId, renderItems, onDraw)：renderItems(本页条目) 返回 HTML，
+   onDraw 在每次渲染后回调（管理页用来绑行按钮）。setItems 重置到第 1 页。 */
+const PAGE_SIZE = 20;
+function paginationHtml(page, totalPages, total) {
+  if (totalPages <= 1) return '';
+  const nums = new Set([1, totalPages]);
+  for (let i = page - 2; i <= page + 2; i++) if (i >= 1 && i <= totalPages) nums.add(i);
+  const sorted = [...nums].sort((a, b) => a - b);
+  let html = '<nav class="pagination" aria-label="分页">' +
+    '<button type="button" class="page-btn" data-page="' + (page - 1) + '"' +
+    (page <= 1 ? ' disabled' : '') + '>上一页</button>';
+  let prev = 0;
+  for (const n of sorted) {
+    if (n - prev > 1) html += '<span class="page-ellipsis">…</span>';
+    html += '<button type="button" class="page-btn' + (n === page ? ' active' : '') +
+      '" data-page="' + n + '"' + (n === page ? ' aria-current="page"' : '') + '>' + n + '</button>';
+    prev = n;
+  }
+  html += '<button type="button" class="page-btn" data-page="' + (page + 1) + '"' +
+    (page >= totalPages ? ' disabled' : '') + '>下一页</button>' +
+    '<span class="page-info">共 ' + total + ' 条 · 第 ' + page + '/' + totalPages + ' 页</span></nav>';
+  return html;
+}
+function mountPagedList(containerId, renderItems, onDraw) {
+  const box = $(containerId);
+  let items = [], page = 1;
+  function draw() {
+    const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+    if (page > totalPages) page = totalPages;
+    if (page < 1) page = 1;
+    const slice = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    box.innerHTML = renderItems(slice) + paginationHtml(page, totalPages, items.length);
+    if (onDraw) onDraw();
+  }
+  box.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-page]');
+    if (!btn || btn.disabled || btn.classList.contains('active')) return;
+    page = parseInt(btn.dataset.page, 10) || 1;
+    draw();
+  });
+  return { setItems(next) { items = next; page = 1; draw(); } };
 }
 
 /* highlight:start — 零依赖语法高亮（运行时对代码块做，不改数据、不改原文）
@@ -262,7 +306,8 @@ function highlightCode(source, langRaw) {
 const CHEV = '<svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>';
 const COPY_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 
-function enhanceCodeBlocks(root) {
+function enhanceCodeBlocks(root, opts) {
+  const startCollapsed = !(opts && opts.expanded);
   root.querySelectorAll('pre').forEach((pre) => {
     if (pre.parentElement && pre.parentElement.classList.contains('code-block')) return;
     const code = pre.querySelector('code');
@@ -275,13 +320,15 @@ function enhanceCodeBlocks(root) {
     const originalText = code ? code.textContent : pre.textContent;
     if (code && lang) code.innerHTML = highlightCode(originalText, lang);
     const wrap = document.createElement('div');
-    wrap.className = 'code-block';
+    wrap.className = 'code-block' + (startCollapsed ? ' collapsed' : '');
     const head = document.createElement('div');
     head.className = 'code-head';
+    const lineCount = originalText.replace(/\n$/, '').split('\n').length;
     head.innerHTML =
-      '<span class="code-lang">' + escapeHtml(lang || 'code') + '</span>' +
+      '<span class="code-lang">' + escapeHtml(lang || 'code') + ' · ' + lineCount + ' 行</span>' +
       '<button type="button" class="code-tool-btn code-copy">' + COPY_ICON + '复制</button>' +
-      '<button type="button" class="code-tool-btn code-fold" aria-expanded="true">' + CHEV + '折叠</button>';
+      '<button type="button" class="code-tool-btn code-fold" aria-expanded="' +
+      String(!startCollapsed) + '">' + CHEV + (startCollapsed ? '展开' : '折叠') + '</button>';
     pre.parentNode.insertBefore(wrap, pre);
     wrap.appendChild(head);
     wrap.appendChild(pre);
@@ -649,9 +696,10 @@ function renderCategory(slug) {
     '<section class="card list-head"><h1>' + escapeHtml(cat.name) + '</h1><p>' +
     escapeHtml(cat.desc || '') + '（共 ' + posts.length + ' 篇）</p></section>' +
     titleFilterHtml('fltCatPosts', '按标题过滤本分类…') +
-    '<div id="catPostList">' + postListHtml(posts, false) + '</div>';
-  bindTitleFilter('fltCatPosts', () => posts,
-    (list) => { $('catPostList').innerHTML = postListHtml(list, false); });
+    '<div id="catPostList"></div>';
+  const catPager = mountPagedList('catPostList', (pagePosts) => postListHtml(pagePosts, false));
+  catPager.setItems(posts);
+  bindTitleFilter('fltCatPosts', () => posts, (list) => catPager.setItems(list));
 }
 function renderTags() {
   els.view.innerHTML = '<section class="card list-head"><h1>标签</h1></section>' +
@@ -665,9 +713,10 @@ function renderTag(tag) {
   els.view.innerHTML = '<section class="card list-head"><h1>标签：' + escapeHtml(tag) +
     '</h1><p>共 ' + posts.length + ' 篇</p></section>' +
     titleFilterHtml('fltTagPosts', '按标题过滤本标签…') +
-    '<div id="tagPostList">' + postListHtml(posts, true) + '</div>';
-  bindTitleFilter('fltTagPosts', () => posts,
-    (list) => { $('tagPostList').innerHTML = postListHtml(list, true); });
+    '<div id="tagPostList"></div>';
+  const tagPager = mountPagedList('tagPostList', (pagePosts) => postListHtml(pagePosts, true));
+  tagPager.setItems(posts);
+  bindTitleFilter('fltTagPosts', () => posts, (list) => tagPager.setItems(list));
 }
 
 async function renderPost(category, slug) {
@@ -880,8 +929,10 @@ async function renderAdmin() {
   if (!pw) { location.hash = '#/'; return; }
   const { categories, posts } = state.index;
   const f = state.adminFilter;
-  const filtered = posts.filter((p) =>
-    (!f.category || p.category === f.category) && (!f.status || p.status === f.status));
+  const filteredPosts = () => posts.filter((p) =>
+    (!f.category || p.category === f.category) &&
+    (!f.status || p.status === f.status) &&
+    (!f.title || p.title.toLowerCase().includes(f.title)));
   els.view.innerHTML =
     '<div class="admin-head"><h1>管理</h1><span class="editor-spacer"></span>' +
     '<button id="btnNewPost" class="action-btn action-primary" type="button">新建文章</button>' +
@@ -914,33 +965,17 @@ async function renderAdmin() {
     '<select id="fltStatus"><option value="">全部状态</option>' +
     '<option value="published"' + (f.status === 'published' ? ' selected' : '') + '>已发布</option>' +
     '<option value="draft"' + (f.status === 'draft' ? ' selected' : '') + '>草稿</option></select>' +
-    '<input id="fltTitle" type="search" placeholder="按标题过滤…" aria-label="按标题过滤文章">' +
-    '<span id="postStatus" class="editor-status"></span></div><div id="postRows">' +
-    filtered.map((p) =>
-      '<div class="admin-row" data-cat="' + p.category + '" data-slug="' + p.slug + '">' +
-      '<span class="admin-post-title">' + escapeHtml(p.title) + '</span>' +
-      '<span class="badge">' + escapeHtml((categoryOf(p.category) || {}).name || p.category) + '</span>' +
-      '<span class="badge' + (p.status === 'draft' ? ' draft' : '') + '">' +
-      (p.status === 'draft' ? '草稿' : '已发布') + '</span>' +
-      '<button class="action-btn btn-small p-edit" type="button">编辑</button>' +
-      '<button class="action-btn btn-small p-toggle" type="button">' +
-      (p.status === 'draft' ? '发布' : '转草稿') + '</button>' +
-      '<button class="action-btn btn-small btn-danger p-del" type="button">删除</button></div>').join('') +
-    '</div></section>';
+    '<input id="fltTitle" type="search" placeholder="按标题过滤…" aria-label="按标题过滤文章" value="' +
+    escapeHtml(f.title || '') + '">' +
+    '<span id="postStatus" class="editor-status"></span></div><div id="postRows"></div></section>';
 
   $('btnNewPost').addEventListener('click', () => openEditorNew());
   $('btnAdminRedeploy').addEventListener('click', redeploy);
   $('fltCat').addEventListener('change', (e) => { state.adminFilter.category = e.target.value; renderAdmin(); });
   $('fltStatus').addEventListener('change', (e) => { state.adminFilter.status = e.target.value; renderAdmin(); });
   $('fltTitle').addEventListener('input', (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    let shown = 0;
-    els.view.querySelectorAll('#postRows .admin-row').forEach((row) => {
-      const hit = !q || row.querySelector('.admin-post-title').textContent.toLowerCase().includes(q);
-      row.style.display = hit ? '' : 'none';
-      if (hit) shown++;
-    });
-    $('postStatus').textContent = q ? '匹配 ' + shown + ' 篇' : '';
+    f.title = e.target.value.trim().toLowerCase();
+    applyAdminFilter();
   });
 
   $('btnAddCat').addEventListener('click', () => {
@@ -988,6 +1023,7 @@ async function renderAdmin() {
     if (ok) renderAdmin();
   });
 
+  function bindPostRows() {
   els.view.querySelectorAll('#postRows .admin-row').forEach((row) => {
     const category = row.dataset.cat, slug = row.dataset.slug;
     row.querySelector('.p-edit').addEventListener('click', async (e) => {
@@ -1028,6 +1064,28 @@ async function renderAdmin() {
       if (ok) renderAdmin();
     });
   });
+  }
+  const adminRowHtml = (p) =>
+    '<div class="admin-row" data-cat="' + p.category + '" data-slug="' + p.slug + '">' +
+    '<span class="admin-post-title">' + escapeHtml(p.title) + '</span>' +
+    '<span class="badge">' + escapeHtml((categoryOf(p.category) || {}).name || p.category) + '</span>' +
+    '<span class="badge' + (p.status === 'draft' ? ' draft' : '') + '">' +
+    (p.status === 'draft' ? '草稿' : '已发布') + '</span>' +
+    '<button class="action-btn btn-small p-edit" type="button">编辑</button>' +
+    '<button class="action-btn btn-small p-toggle" type="button">' +
+    (p.status === 'draft' ? '发布' : '转草稿') + '</button>' +
+    '<button class="action-btn btn-small btn-danger p-del" type="button">删除</button></div>';
+  const adminPager = mountPagedList('postRows',
+    (pagePosts) => pagePosts.length
+      ? pagePosts.map(adminRowHtml).join('')
+      : '<p class="loading" style="padding:12px">暂无文章</p>',
+    bindPostRows);
+  function applyAdminFilter() {
+    const list = filteredPosts();
+    $('postStatus').textContent = f.title ? '匹配 ' + list.length + ' 篇' : '';
+    adminPager.setItems(list);
+  }
+  applyAdminFilter();
 }
 
 /* ---------------- 文章编辑器（全屏弹窗） ---------------- */
@@ -1088,7 +1146,7 @@ function refreshPreview() {
     html = html.split('src="' + url + '"').join('src="' + dataUrl + '"');
   }
   editorEls.preview.innerHTML = html;
-  enhanceCodeBlocks(editorEls.preview);
+  enhanceCodeBlocks(editorEls.preview, { expanded: true });
 }
 editorEls.text.addEventListener('input', () => {
   clearTimeout(previewTimer);

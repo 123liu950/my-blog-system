@@ -193,7 +193,7 @@ body.sidebar-collapsed .sidebar { display: none; }
 .editor-tab .tab-close:hover { background: var(--hover); opacity: 1; }
 
 .main { flex: 1; overflow-y: auto; min-height: 0; }
-.main-inner { max-width: 880px; margin: 0 auto; padding: 28px 32px 64px; }
+.main-inner { max-width: 1100px; margin: 0 auto; padding: 28px 32px 64px; }
 .loading, .load-error { color: var(--text-3); padding: 24px 0; }
 .load-error { color: var(--danger); }
 
@@ -471,3 +471,27 @@ body.sidebar-collapsed .sidebar { display: none; }
 .info-tip:hover::after, .info-tip:focus-visible::after { opacity: 1; }
 
 .info-tip.tip-below::after { bottom: auto; top: calc(100% + 8px); }
+
+/* 字段标签文字与 ⓘ 同行 */
+.field-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.cat-head > span { white-space: nowrap; }
+.info-tip { white-space: nowrap; }
+
+/* 分页器 */
+.pagination {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 4px; margin-top: 14px; font-family: var(--mono); font-size: 13px;
+}
+.page-btn {
+  min-width: 32px; min-height: 32px; padding: 4px 9px;
+  border: 1px solid var(--border); border-radius: 4px;
+  background: var(--card); color: var(--text-2);
+}
+.page-btn:hover:not(:disabled):not(.active) { background: var(--hover); color: var(--text); }
+.page-btn.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); cursor: default; }
+.page-btn:disabled { opacity: .45; cursor: not-allowed; }
+.page-ellipsis { padding: 0 2px; color: var(--text-3); }
+.page-info { margin-left: 8px; color: var(--text-3); font-size: 12px; }
+@media (max-width: 900px) {
+  .page-btn { min-width: 44px; min-height: 44px; }
+}
