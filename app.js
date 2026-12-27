@@ -740,7 +740,6 @@ async function renderPost(category, slug) {
       '<div class="head-actions">' +
       '<button id="btnOutline" class="action-btn" type="button">大纲</button>' +
       '<button id="btnEdit" class="action-btn" type="button">编辑正文</button></div>' +
-      (post.tags && post.tags.length ? '<div class="post-tags">' + tagChips(post.tags) + '</div>' : '') +
       '<nav class="tabs"><span class="tab tab-active">笔记</span></nav></section>' +
       '<article class="card body-card"><div id="noteBody" class="note-body">' + post.html + '</div></article>' +
       '<div class="prev-next">' + pn(post.prev, '← 上一篇', '') + pn(post.next, '下一篇 →', 'pn-next') + '</div>' +

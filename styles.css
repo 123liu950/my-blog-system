@@ -259,7 +259,6 @@ body.sidebar-collapsed .sidebar { display: none; }
 .note-meta { display: flex; flex-wrap: wrap; gap: 16px; color: var(--text-3); font-size: 13px; font-family: var(--mono); }
 .note-meta b { color: var(--text-2); font-weight: 500; }
 .head-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 4px; }
-.post-tags { margin-top: 12px; }
 .tabs { display: flex; gap: 2px; margin-top: 14px; border-top: 1px solid var(--border); }
 .tab { padding: 8px 14px; font-size: 13.5px; color: var(--text-3); }
 .tab-active { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
@@ -495,3 +494,10 @@ body.sidebar-collapsed .sidebar { display: none; }
 @media (max-width: 900px) {
   .page-btn { min-width: 44px; min-height: 44px; }
 }
+
+/* 全局细滚动条 */
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
+::-webkit-scrollbar-track { background: transparent; }
