@@ -717,19 +717,9 @@ els.tabbar.addEventListener('contextmenu', (e) => {
       !state.tabs.slice(idx + 1).some((t) => t.route !== '#/')],
     ['关闭全部', () => closeTabsWhere(() => false, '#/'), false],
   ];
-  const aiSites = [
-    ['豆包', 'https://www.doubao.com/chat/'],
-    ['千问', 'https://www.qianwen.com/'],
-    ['DeepSeek', 'https://chat.deepseek.com/'],
-    ['ChatGPT', 'https://chatgpt.com/'],
-  ];
-  const subHtml = postMatch
-    ? '<div class="tab-submenu-wrap"><button type="button" class="tab-submenu-btn">复制到 AI 提问<span>›</span></button>' +
-      '<div class="tab-submenu">' + aiSites.map(([name, url], i) =>
-        '<button type="button" data-ai="' + i + '">' + name + '</button>').join('') +
-      '</div></div>'
-    : '';
-  tabMenu.innerHTML = subHtml + items.map(([label], i) =>
+  const copyItem = postMatch
+    ? '<button type="button" data-copy-md="1">复制为 MD 格式</button>' : '';
+  tabMenu.innerHTML = copyItem + items.map(([label], i) =>
     '<button type="button" data-i="' + i + '"' + (items[i][2] ? ' disabled' : '') + '>' +
     label + (label === '关闭' && isHome ? '（首页常驻）' : '') + '</button>').join('');
   tabMenu.hidden = false;
@@ -738,20 +728,18 @@ els.tabbar.addEventListener('contextmenu', (e) => {
   tabMenu.style.top = Math.min(e.clientY, innerHeight - mh - 8) + 'px';
   tabMenu.querySelectorAll('button[data-i]').forEach((btn) =>
     btn.addEventListener('click', () => { hideTabMenu(); items[+btn.dataset.i][1](); }));
-  tabMenu.querySelectorAll('button[data-ai]').forEach((btn) =>
-    btn.addEventListener('click', async () => {
-      hideTabMenu();
-      const [name, url] = aiSites[+btn.dataset.ai];
-      const key = postMatch[1] + '/' + decodeURIComponent(postMatch[2]);
-      try {
-        const post = state.postCache.get(key) ||
-          await fetchJson('data/posts/' + key + '.json');
-        state.postCache.set(key, post);
-        await navigator.clipboard.writeText('# ' + post.title + '\n\n' + (post.markdown || ''));
-        toast('已复制 Markdown 正文，去' + name + '粘贴提问');
-      } catch (err) { toast('复制失败：' + err.message); }
-      window.open(url, '_blank', 'noopener');
-    }));
+  const copyBtn = tabMenu.querySelector('button[data-copy-md]');
+  if (copyBtn) copyBtn.addEventListener('click', async () => {
+    hideTabMenu();
+    const key = postMatch[1] + '/' + decodeURIComponent(postMatch[2]);
+    try {
+      const post = state.postCache.get(key) ||
+        await fetchJson('data/posts/' + key + '.json');
+      state.postCache.set(key, post);
+      await navigator.clipboard.writeText('# ' + post.title + '\n\n' + (post.markdown || ''));
+      toast('已复制为 MD 格式');
+    } catch (err) { toast('复制失败：' + err.message); }
+  });
 });
 document.addEventListener('click', (e) => { if (!tabMenu.contains(e.target)) hideTabMenu(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTabMenu(); });
