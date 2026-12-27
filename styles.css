@@ -550,3 +550,12 @@ body.sidebar-collapsed .sidebar { display: none; }
   border-radius: 4px; cursor: pointer; white-space: nowrap;
 }
 .md-heading-menu button:hover { background: var(--hover); }
+
+.tab-submenu-wrap { position: relative; }
+.tab-submenu-btn { display: flex !important; justify-content: space-between; align-items: center; }
+.tab-submenu {
+  position: absolute; left: 100%; top: -4px; min-width: 150px; padding: 4px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.18); display: none;
+}
+.tab-submenu-wrap:hover .tab-submenu { display: block; }
