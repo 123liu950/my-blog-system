@@ -380,31 +380,6 @@ def to_plain_text(md):
 
 
 
-# ---------- 主流程 ----------
-
-def main():
-    categories = json.loads((ROOT / "content/categories.json").read_text(encoding="utf-8"))
-    categories.sort(key=lambda c: (c.get("order", 999), c["slug"]))
-    cat_slugs = {c["slug"] for c in categories}
-
-    posts = []
-    for md_path in sorted((ROOT / "content/posts").glob("*/*.md")):
-        category, slug = md_path.parent.name, md_path.stem
-        meta, body = parse_frontmatter(md_path.read_text(encoding="utf-8"))
-        posts.append({
-            "category": meta.get("category") or category,
-            "slug": slug,
-            "title": meta.get("title") or slug,
-            "tags": meta.get("tags") or [],
-            "date": str(meta.get("date") or ""),
-            "status": meta.get("status") or "published",
-            "order": meta.get("order") if isinstance(meta.get("order"), int) else 9999,
-            "_body": body,
-        })
-    # 分类内按 order、日期、slug 排序（上一篇/下一篇与分类列表用此序）
-    cat_order = {c["slug"]: i for i, c in enumerate(categories)}
-    posts.sort(key=lambda p: (cat_order.get(p["category"], 999), p["order"], p["date"], p["slug"]))
-
 def _write_favicon_png(path, size):
     """纯标准库生成 favicon PNG：蓝紫渐变圆角底 + 白色 </>（与 favicon.svg 一致）。"""
     import struct, zlib
@@ -443,6 +418,31 @@ def _write_favicon_png(path, size):
            + chunk(b"IEND", b""))
     path.write_bytes(png)
 
+
+# ---------- 主流程 ----------
+
+def main():
+    categories = json.loads((ROOT / "content/categories.json").read_text(encoding="utf-8"))
+    categories.sort(key=lambda c: (c.get("order", 999), c["slug"]))
+    cat_slugs = {c["slug"] for c in categories}
+
+    posts = []
+    for md_path in sorted((ROOT / "content/posts").glob("*/*.md")):
+        category, slug = md_path.parent.name, md_path.stem
+        meta, body = parse_frontmatter(md_path.read_text(encoding="utf-8"))
+        posts.append({
+            "category": meta.get("category") or category,
+            "slug": slug,
+            "title": meta.get("title") or slug,
+            "tags": meta.get("tags") or [],
+            "date": str(meta.get("date") or ""),
+            "status": meta.get("status") or "published",
+            "order": meta.get("order") if isinstance(meta.get("order"), int) else 9999,
+            "_body": body,
+        })
+    # 分类内按 order、日期、slug 排序（上一篇/下一篇与分类列表用此序）
+    cat_order = {c["slug"]: i for i, c in enumerate(categories)}
+    posts.sort(key=lambda p: (cat_order.get(p["category"], 999), p["order"], p["date"], p["slug"]))
 
     dist = ROOT / "dist"
     if dist.exists():

@@ -6,9 +6,11 @@
 const $ = (id) => document.getElementById(id);
 const els = {
   main: $('mainScroll'), view: $('view'),
-  drawer: $('drawer'), drawerTitle: $('drawerTitle'), drawerCount: $('drawerCount'),
-  docList: $('docList'), outlineList: $('outlineList'), floatingBar: $('floatingBar'),
+  sidebar: $('sidebar'), scrim: $('sidebarScrim'), tabbar: $('tabbar'),
+  catTree: $('catTree'), treeFilter: $('treeFilter'), tagCloud: $('tagCloud'),
+  outlineList: $('outlineList'),
   searchInput: $('searchInput'), searchResults: $('searchResults'), toast: $('toast'),
+  statusCount: $('statusCount'), statusContext: $('statusContext'),
 };
 const editorEls = {
   modal: $('editorModal'), title: $('editorTitle'), status: $('editorStatus'),
@@ -22,7 +24,7 @@ const state = {
   route: null,            // {name, category, slug, tag}
   currentPost: null,      // 当前文章 json
   headings: [],
-  drawerMode: null,
+  panel: 'explorer', expandedCats: {}, treeFilter: '', tabs: [],
   searchIndex: null, searchLoading: null, searchActive: -1,
   loadSeq: 0,
   editing: null,          // {original: {category, slug} | null}
@@ -393,31 +395,102 @@ function renderMarkdownPreview(md) {
 
 let previewTimer = null;
 
-/* ---------------- 抽屉（文档目录 / 笔记目录互斥，与左侧浮动按钮共存） ---------------- */
-function renderDocList() {
-  const cat = state.route && state.route.category;
-  const posts = publishedPosts().filter((p) => p.category === cat);
-  els.docList.innerHTML = posts.map((p) =>
-    '<button class="doc-item' + (state.currentPost && p.slug === state.currentPost.slug ? ' active' : '') +
-    '" data-slug="' + escapeHtml(p.slug) + '">' + escapeHtml(p.title) + '</button>').join('')
-    || '<div class="outline-empty">该分类暂无文章</div>';
+/* ---------------- VSCode 外壳：活动栏 / 侧边栏 / 标签页 / 状态栏 / 主题 ---------------- */
+const isMobile = () => window.matchMedia('(max-width: 900px)').matches;
+function setPanel(panel, opts) {
+  state.panel = panel;
+  document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.dataset.panel !== panel; });
+  document.querySelectorAll('.act-btn[data-panel]').forEach((b) =>
+    b.classList.toggle('active', b.dataset.panel === panel && !document.body.classList.contains('sidebar-collapsed')));
+  if (!(opts && opts.keepClosed)) {
+    document.body.classList.remove('sidebar-collapsed');
+    if (isMobile()) { document.body.classList.add('sidebar-open'); els.scrim.hidden = false; }
+  }
 }
-els.docList.addEventListener('click', (e) => {
-  const btn = e.target.closest('.doc-item');
-  if (btn && state.route) location.hash = '#/post/' + state.route.category + '/' + btn.dataset.slug;
+function closeSidebarMobile() {
+  document.body.classList.remove('sidebar-open');
+  els.scrim.hidden = true;
+}
+document.querySelectorAll('.act-btn[data-panel]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const panel = btn.dataset.panel;
+    if (isMobile()) {
+      if (state.panel === panel && document.body.classList.contains('sidebar-open')) closeSidebarMobile();
+      else setPanel(panel);
+    } else if (state.panel === panel && !document.body.classList.contains('sidebar-collapsed')) {
+      document.body.classList.add('sidebar-collapsed');
+      btn.classList.remove('active');
+    } else setPanel(panel);
+  });
 });
+document.querySelectorAll('.act-btn[data-route]').forEach((btn) => {
+  btn.addEventListener('click', () => { closeSidebarMobile(); location.hash = btn.dataset.route; });
+});
+els.scrim.addEventListener('click', closeSidebarMobile);
+
+/* 分类树（资源管理器） */
+function renderCatTree() {
+  if (!state.index) return;
+  const q = state.treeFilter.trim().toLowerCase();
+  const cur = state.route && state.route.name === 'post' ? state.route : null;
+  let any = false;
+  els.catTree.innerHTML = state.index.categories.map((c) => {
+    let posts = publishedPosts().filter((p) => p.category === c.slug);
+    if (q) posts = posts.filter((p) => p.title.toLowerCase().includes(q));
+    if (q && !posts.length) return '';
+    any = true;
+    const open = q ? true : (state.expandedCats[c.slug] != null
+      ? state.expandedCats[c.slug] : (cur ? cur.category === c.slug : c === state.index.categories[0]));
+    return '<div class="tree-cat' + (open ? ' open' : '') + '" data-cat="' + c.slug + '">' +
+      '<button class="tree-cat-head" type="button" data-toggle="' + c.slug + '">' +
+      '<svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>' +
+      escapeHtml(c.name) + '<span class="count">' + c.count + '</span>' +
+      '<span class="open-cat" data-open-cat="' + c.slug + '" title="打开分类页">打开</span></button>' +
+      '<div class="tree-posts">' + posts.map((p) =>
+        '<button class="tree-post' + (cur && cur.category === p.category && cur.slug === p.slug ? ' active' : '') +
+        '" type="button" data-cat="' + p.category + '" data-slug="' + p.slug + '" title="' + escapeHtml(p.title) + '">' +
+        escapeHtml(p.title) + '</button>').join('') + '</div></div>';
+  }).join('') || '<div class="tree-empty">无匹配文章</div>';
+  const active = els.catTree.querySelector('.tree-post.active');
+  if (active) active.scrollIntoView({ block: 'nearest' });
+}
+els.catTree.addEventListener('click', (e) => {
+  const openCat = e.target.closest('[data-open-cat]');
+  if (openCat) { e.stopPropagation(); closeSidebarMobile(); location.hash = '#/category/' + openCat.dataset.openCat; return; }
+  const post = e.target.closest('.tree-post');
+  if (post) { closeSidebarMobile(); location.hash = '#/post/' + post.dataset.cat + '/' + post.dataset.slug; return; }
+  const head = e.target.closest('[data-toggle]');
+  if (head) {
+    const slug = head.dataset.toggle;
+    const wrap = head.closest('.tree-cat');
+    state.expandedCats[slug] = !wrap.classList.contains('open');
+    wrap.classList.toggle('open', state.expandedCats[slug]);
+  }
+});
+els.treeFilter.addEventListener('input', () => { state.treeFilter = els.treeFilter.value; renderCatTree(); });
+
+function renderTagCloud() {
+  if (!state.index) return;
+  els.tagCloud.innerHTML = state.index.tags.map((t) =>
+    '<a class="tag-chip" href="#/tag/' + encodeURIComponent(t.tag) + '">' +
+    escapeHtml(t.tag) + ' · ' + t.count + '</a>').join('') || '<div class="tree-empty">暂无标签</div>';
+}
+els.tagCloud.addEventListener('click', (e) => { if (e.target.closest('a')) closeSidebarMobile(); });
+
+/* 大纲面板 */
 function renderOutline() {
   els.outlineList.innerHTML = state.headings.length
     ? state.headings.map((h) =>
         '<button class="outline-item level-' + h.level + '" data-target="' + h.id + '">' +
         escapeHtml(h.text) + '</button>').join('')
-    : '<div class="outline-empty">本篇暂无大纲</div>';
+    : '<div class="outline-empty">打开一篇文章后，这里显示它的大纲。</div>';
 }
 els.outlineList.addEventListener('click', (e) => {
   const btn = e.target.closest('.outline-item');
   if (!btn) return;
   const target = document.getElementById(btn.dataset.target);
   if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  closeSidebarMobile();
 });
 function setActiveOutline(id) {
   els.outlineList.querySelectorAll('.outline-item').forEach((el) => {
@@ -439,36 +512,107 @@ els.main.addEventListener('scroll', () => {
     }
     setActiveOutline(current);
   });
-});
-function setDrawer(mode) {
-  state.drawerMode = mode;
-  els.drawer.hidden = mode === null;
-  els.docList.hidden = mode !== 'doc';
-  els.outlineList.hidden = mode !== 'outline';
-  if (mode === 'doc') {
-    els.drawerTitle.textContent = '文档目录';
-    const n = publishedPosts().filter((p) => p.category === (state.route || {}).category).length;
-    els.drawerCount.textContent = '共 ' + n + ' 篇';
-    renderDocList();
-    const active = els.docList.querySelector('.doc-item.active');
-    if (active) active.scrollIntoView({ block: 'nearest' });
-  } else if (mode === 'outline') {
-    els.drawerTitle.textContent = '笔记目录';
-    els.drawerCount.textContent = state.headings.length ? '共 ' + state.headings.length + ' 节' : '';
-    renderOutline();
+}, { passive: true });
+
+/* 标签页：{route, title} 存 localStorage，切换即改 hash */
+function routeHash(r) {
+  if (r.name === 'category') return '#/category/' + r.category;
+  if (r.name === 'post') return '#/post/' + r.category + '/' + r.slug;
+  if (r.name === 'tags') return '#/tags';
+  if (r.name === 'tag') return '#/tag/' + encodeURIComponent(r.tag);
+  if (r.name === 'admin') return '#/admin';
+  return '#/';
+}
+function tabTitle(r) {
+  if (r.name === 'home') return '首页';
+  if (r.name === 'admin') return '管理';
+  if (r.name === 'tags') return '标签';
+  if (r.name === 'tag') return '标签：' + r.tag;
+  if (r.name === 'category') { const c = categoryOf(r.category); return c ? c.name : r.category; }
+  if (r.name === 'post') {
+    const p = state.index.posts.find((x) => x.category === r.category && x.slug === r.slug);
+    return p ? p.title : r.slug;
   }
-  updateFloatingBar();
+  return '代码回音';
 }
-function updateFloatingBar() {
-  const onPost = state.route && state.route.name === 'post';
-  els.floatingBar.hidden = !onPost || els.main.scrollTop < 240;
+function saveTabs() {
+  try { localStorage.setItem('blog-tabs', JSON.stringify(state.tabs.slice(-20))); } catch (e) {}
 }
-els.main.addEventListener('scroll', updateFloatingBar, { passive: true });
-$('floatDoc').addEventListener('click', () => setDrawer('doc'));
-$('floatOutline').addEventListener('click', () => setDrawer('outline'));
-$('floatEdit').addEventListener('click', () => { if (state.currentPost) openEditorFor(state.currentPost); });
-$('floatRedeploy').addEventListener('click', redeploy);
-$('drawerClose').addEventListener('click', () => setDrawer(null));
+function loadTabs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('blog-tabs') || '[]');
+    if (Array.isArray(raw)) state.tabs = raw.filter((t) => t && t.route && t.title).slice(-20);
+  } catch (e) { state.tabs = []; }
+}
+function syncTabs() {
+  const hash = routeHash(state.route);
+  const title = tabTitle(state.route);
+  const existing = state.tabs.find((t) => t.route === hash);
+  if (existing) existing.title = title;
+  else state.tabs.push({ route: hash, title });
+  saveTabs();
+  els.tabbar.innerHTML = state.tabs.map((t) =>
+    '<div class="editor-tab' + (t.route === hash ? ' active' : '') + '" role="tab" data-route="' +
+    escapeHtml(t.route) + '" title="' + escapeHtml(t.title) + '">' +
+    '<span class="tab-title">' + escapeHtml(t.title) + '</span>' +
+    '<button class="tab-close" type="button" data-close="' + escapeHtml(t.route) +
+    '" aria-label="关闭标签页">×</button></div>').join('');
+  const active = els.tabbar.querySelector('.editor-tab.active');
+  if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+els.tabbar.addEventListener('click', (e) => {
+  const close = e.target.closest('[data-close]');
+  if (close) {
+    e.stopPropagation();
+    const route = close.dataset.close;
+    const idx = state.tabs.findIndex((t) => t.route === route);
+    state.tabs = state.tabs.filter((t) => t.route !== route);
+    saveTabs();
+    if (route === routeHash(state.route)) {
+      const next = state.tabs[Math.min(idx, state.tabs.length - 1)];
+      location.hash = next ? next.route : '#/';
+      if (!next) syncTabs();
+    } else syncTabs();
+    return;
+  }
+  const tab = e.target.closest('.editor-tab');
+  if (tab && tab.dataset.route !== routeHash(state.route)) location.hash = tab.dataset.route;
+});
+
+/* 状态栏 */
+function renderStatus() {
+  if (!state.index) return;
+  els.statusCount.textContent = publishedPosts().length + ' 篇文章';
+  const r = state.route || { name: 'home' };
+  els.statusContext.textContent =
+    r.name === 'post' && state.currentPost ? tabTitle(r) :
+    r.name === 'category' ? '分类：' + tabTitle(r) :
+    r.name === 'tag' ? tabTitle(r) :
+    r.name === 'admin' ? '管理' : r.name === 'tags' ? '标签' : '首页';
+  const themeName = { light: '亮色', dark: '暗色', eye: '护眼' }[document.documentElement.dataset.theme] || '亮色';
+  $('statusTheme').textContent = '◐ ' + themeName;
+}
+
+/* 主题：亮色 -> 暗色 -> 护眼 轮换 */
+function cycleTheme() {
+  const order = ['light', 'dark', 'eye'];
+  const cur = document.documentElement.dataset.theme;
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('blog-theme', next); } catch (e) {}
+  renderStatus();
+}
+$('themeBtn').addEventListener('click', cycleTheme);
+$('statusTheme').addEventListener('click', cycleTheme);
+$('statusRedeploy').addEventListener('click', () => redeploy());
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    setPanel('search');
+    els.searchInput.focus(); els.searchInput.select();
+  }
+  if (e.key === 'Escape') closeSidebarMobile();
+});
 
 /* ---------------- 前台页面 ---------------- */
 function renderHome() {
@@ -514,7 +658,11 @@ function renderTags() {
 function renderTag(tag) {
   const posts = publishedPosts().filter((p) => (p.tags || []).includes(tag));
   els.view.innerHTML = '<section class="card list-head"><h1>标签：' + escapeHtml(tag) +
-    '</h1><p>共 ' + posts.length + ' 篇</p></section>' + postListHtml(posts, true);
+    '</h1><p>共 ' + posts.length + ' 篇</p></section>' +
+    titleFilterHtml('fltTagPosts', '按标题过滤本标签…') +
+    '<div id="tagPostList">' + postListHtml(posts, true) + '</div>';
+  bindTitleFilter('fltTagPosts', () => posts,
+    (list) => { $('tagPostList').innerHTML = postListHtml(list, true); });
 }
 
 async function renderPost(category, slug) {
@@ -536,10 +684,8 @@ async function renderPost(category, slug) {
       escapeHtml(cat ? cat.name : category) + '</a></b></span>' +
       (post.date ? '<span class="meta-item">日期 <b>' + escapeHtml(post.date) + '</b></span>' : '') + '</div>' +
       '<div class="head-actions">' +
-      '<button id="btnDocDrawer" class="action-btn" type="button">文档目录</button>' +
-      '<button id="btnOutlineDrawer" class="action-btn" type="button">笔记目录</button>' +
-      '<button id="btnEdit" class="action-btn" type="button">编辑正文</button>' +
-      '<button id="btnRedeploy" class="action-btn" type="button">重新部署</button></div>' +
+      '<button id="btnOutline" class="action-btn" type="button">大纲</button>' +
+      '<button id="btnEdit" class="action-btn" type="button">编辑正文</button></div>' +
       (post.tags && post.tags.length ? '<div class="post-tags">' + tagChips(post.tags) + '</div>' : '') +
       '<nav class="tabs"><span class="tab tab-active">笔记</span></nav></section>' +
       '<article class="card body-card"><div id="noteBody" class="note-body">' + post.html + '</div></article>' +
@@ -547,16 +693,10 @@ async function renderPost(category, slug) {
       '<footer class="page-footer">代码回音 · 记录学习，听见回音</footer>';
     enhanceCodeBlocks($('noteBody'));
     state.headings = post.headings || [];
-    renderOutline(); renderDocList();
-    if (state.drawerMode) setDrawer(state.drawerMode);
-    $('btnDocDrawer').addEventListener('click', () =>
-      setDrawer(state.drawerMode === 'doc' ? null : 'doc'));
-    $('btnOutlineDrawer').addEventListener('click', () =>
-      setDrawer(state.drawerMode === 'outline' ? null : 'outline'));
+    renderOutline(); renderCatTree(); renderStatus();
+    $('btnOutline').addEventListener('click', () => setPanel('outline'));
     $('btnEdit').addEventListener('click', () => openEditorFor(post));
-    $('btnRedeploy').addEventListener('click', redeploy);
     els.main.scrollTop = 0;
-    updateFloatingBar();
   } catch (err) {
     if (seq !== state.loadSeq) return;
     els.view.innerHTML = '<p class="load-error">文章加载失败（' + escapeHtml(err.message) + '）</p>';
@@ -578,13 +718,15 @@ function parseRoute() {
 function route() {
   if (!state.index) return;
   state.route = parseRoute();
-  closeSearch();
   if (state.route.name !== 'post') {
     state.currentPost = null; state.headings = [];
-    setDrawer(null); els.main.scrollTop = 0;
+    els.main.scrollTop = 0;
     document.title = '代码回音';
+    renderOutline();
   }
-  updateFloatingBar();
+  document.querySelectorAll('.act-btn[data-route]').forEach((b) =>
+    b.classList.toggle('active', b.dataset.route === routeHash(state.route)));
+  syncTabs(); renderCatTree(); renderTagCloud(); renderStatus();
   const r = state.route;
   if (r.name === 'home') renderHome();
   else if (r.name === 'category') renderCategory(r.category);
@@ -611,13 +753,13 @@ function highlight(text, query) {
   return escapeHtml(text.slice(0, i)) + '<mark>' + escapeHtml(text.slice(i, i + query.length)) +
     '</mark>' + escapeHtml(text.slice(i + query.length));
 }
-function closeSearch() { els.searchResults.hidden = true; state.searchActive = -1; }
+function closeSearch() { state.searchActive = -1; }
 let searchTimer = null;
 els.searchInput.addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(async () => {
     const q = els.searchInput.value.trim();
-    if (!q) { closeSearch(); return; }
+    if (!q) { els.searchResults.innerHTML = '<div class="search-empty">输入关键词搜索标题与正文</div>'; return; }
     const index = await ensureSearchIndex();
     const hits = index.filter((it) =>
       it.title.toLowerCase().includes(q.toLowerCase()) ||
@@ -629,25 +771,14 @@ els.searchInput.addEventListener('input', () => {
         '"><div class="s-title">' + highlight(it.title, q) + '</div>' +
         (snippet ? '<div class="s-snippet">' + highlight(snippet, q) + '</div>' : '') + '</button>';
     }).join('') : '<div class="search-empty">无结果</div>';
-    els.searchResults.hidden = false;
     state.searchActive = -1;
   }, 200);
 });
 els.searchResults.addEventListener('click', (e) => {
   const btn = e.target.closest('.search-item');
   if (!btn) return;
+  closeSidebarMobile();
   location.hash = '#/post/' + btn.dataset.cat + '/' + btn.dataset.slug;
-  closeSearch(); els.searchInput.value = '';
-});
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('.search-wrap')) closeSearch();
-});
-
-/* ---------------- 主题 ---------------- */
-$('themeToggle').addEventListener('click', () => {
-  const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem('blog-theme', next); } catch (e) {}
 });
 
 /* ---------------- 密码 / API ---------------- */
@@ -719,6 +850,7 @@ async function pollIndex(predicate, timeoutMs) {
 async function refreshIndex() {
   state.index = await fetchJson('data/index.json?t=' + Date.now());
   state.searchIndex = null; state.searchLoading = null;
+  renderCatTree(); renderTagCloud(); renderStatus();
 }
 
 /* ---------------- 管理面板 ---------------- */
@@ -1054,6 +1186,9 @@ editorEls.text.addEventListener('drop', (e) => {
 (async () => {
   try {
     state.index = await fetchJson('data/index.json');
+    loadTabs();
+    els.searchResults.innerHTML = '<div class="search-empty">输入关键词搜索标题与正文</div>';
+    setPanel(state.panel, { keepClosed: true });
     route();
   } catch (err) {
     els.view.innerHTML = '<p class="load-error">数据加载失败（' + escapeHtml(err.message) +
