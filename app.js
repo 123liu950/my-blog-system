@@ -1094,8 +1094,14 @@ function fillCategoryOptions(selected) {
     '<option value="' + c.slug + '"' + (c.slug === selected ? ' selected' : '') + '>' +
     escapeHtml(c.name) + '</option>').join('');
 }
+function nextOrderFor(category, exclude) {
+  return Math.max(0, ...state.index.posts
+    .filter((p) => p.category === category &&
+      !(exclude && p.category === exclude.category && p.slug === exclude.slug))
+    .map((p) => p.order || 0)) + 1;
+}
 function openEditor(post, original) {
-  state.editing = { original: original || null };
+  state.editing = { original: original || null, orderTouched: false };
   fillCategoryOptions(post.category);
   editorEls.title.textContent = post.title || '新建文章';
   editorEls.fTitle.value = post.title || '';
@@ -1116,11 +1122,9 @@ function openEditorNew() {
   const stamp = now.toISOString().slice(0, 10).replace(/-/g, '') + '-' +
     now.toTimeString().slice(0, 8).replace(/:/g, '');
   const firstCat = state.index.categories[0];
-  const maxOrder = Math.max(0, ...state.index.posts
-    .filter((p) => firstCat && p.category === firstCat.slug).map((p) => p.order || 0));
   openEditor({ category: firstCat ? firstCat.slug : '', slug: 'post-' + stamp,
     title: '', tags: [], date: now.toISOString().slice(0, 10),
-    status: 'draft', order: maxOrder + 1, content: '' }, null);
+    status: 'draft', order: firstCat ? nextOrderFor(firstCat.slug) : 1, content: '' }, null);
 }
 async function openEditorFor(post) {
   const data = await adminCall('get_post', { category: post.category, slug: post.slug });
@@ -1135,6 +1139,15 @@ $('btnEditorCancel').addEventListener('click', closeEditor);
 $('btnEditorClose').addEventListener('click', closeEditor);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !editorEls.modal.hidden && editorEls.pwModal.hidden) closeEditor();
+});
+editorEls.fOrder.addEventListener('input', () => {
+  if (state.editing) state.editing.orderTouched = true;
+});
+editorEls.fCategory.addEventListener('change', () => {
+  // 未手动改过排序时，切换分类自动更新为新分类的末尾序号
+  if (state.editing && !state.editing.orderTouched) {
+    editorEls.fOrder.value = nextOrderFor(editorEls.fCategory.value, state.editing.original);
+  }
 });
 editorEls.fTitle.addEventListener('input', () => {
   editorEls.title.textContent = editorEls.fTitle.value || '新建文章';
