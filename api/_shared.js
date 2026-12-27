@@ -57,10 +57,10 @@ function ghConfig() {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) throw httpError(500, '服务器未配置仓库写入');
   return { repo, token, branch };
 }
-async function gh(path, options) {
+async function gh(path, options, query) {
   const { repo, token } = ghConfig();
   const res = await fetch('https://api.github.com/repos/' + repo + '/contents/' +
-    path.split('/').map(encodeURIComponent).join('/'), {
+    path.split('/').map(encodeURIComponent).join('/') + (query || ''), {
     ...options,
     headers: {
       Authorization: 'Bearer ' + token,
@@ -75,7 +75,7 @@ async function gh(path, options) {
 /* 返回 {sha, text} 或 null（不存在） */
 async function ghGet(path) {
   const { branch } = ghConfig();
-  const res = await gh(path + '?ref=' + encodeURIComponent(branch), { method: 'GET' });
+  const res = await gh(path, { method: 'GET' }, '?ref=' + encodeURIComponent(branch));
   if (res.status === 404) return null;
   if (!res.ok) throw httpError(502, '读取仓库失败（' + res.status + '）');
   const data = await res.json();

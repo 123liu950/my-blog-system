@@ -113,6 +113,8 @@ function assert(cond, msg) { if (!cond) throw new Error('断言失败: ' + msg);
   r = await call(admin, { password: 'test-pw', action: 'get_post', category: 'langgraph', slug: '001' });
   assert(r.status === 200 && r.data.post.title === '标题' && r.data.post.status === 'draft' &&
          r.data.post.content === '正文内容' && r.data.post.tags.length === 2, 'get_post 解析正确');
+  assert(r.calls[0].url.endsWith('content/posts/langgraph/001.md?ref=main'),
+    'GET URL 的 ?ref 不能被编码: ' + r.calls[0].url);
 
   // 10 redeploy 正确密码调用 hook
   r = await call(redeploy, { password: 'test-pw' });
