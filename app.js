@@ -887,7 +887,14 @@ async function renderAdmin() {
     '<button id="btnNewPost" class="action-btn action-primary" type="button">新建文章</button>' +
     '<button id="btnAdminRedeploy" class="action-btn" type="button">重新部署</button></div>' +
 
-    '<section class="card admin-card"><h2>分类</h2><div id="catRows">' +
+    '<section class="card admin-card"><h2>分类</h2>' +
+    '<div class="admin-row cat-head">' +
+    '<span class="grow">分类名 <span class="info-tip" tabindex="0" data-tip="前台显示的分类名称，如 LangGraph，可随时改">ⓘ</span></span>' +
+    '<span style="width:130px">slug <span class="info-tip" tabindex="0" data-tip="分类的唯一标识，用在网址里（#/category/langgraph）和文章归属上；只能小写字母、数字、-、_，建好后不要改，改了文章会找不到分类">ⓘ</span></span>' +
+    '<span class="grow">简介 <span class="info-tip" tabindex="0" data-tip="分类页和首页卡片上显示的一句话介绍，可空">ⓘ</span></span>' +
+    '<span style="width:70px">排序 <span class="info-tip" tabindex="0" data-tip="数字越小越靠前，决定侧边栏和首页分类的排列顺序">ⓘ</span></span>' +
+    '<span>篇数 <span class="info-tip" tabindex="0" data-tip="该分类下已发布文章数，自动统计，不用填；有文章的分类不能删除">ⓘ</span></span>' +
+    '<span style="width:52px"></span></div><div id="catRows">' +
     categories.map((c, i) =>
       '<div class="admin-row" data-i="' + i + '">' +
       '<input class="c-name grow" value="' + escapeHtml(c.name) + '" placeholder="分类名">' +
