@@ -694,7 +694,14 @@ els.tabbar.addEventListener('contextmenu', (e) => {
   const route = tab.dataset.route;
   const idx = state.tabs.findIndex((t) => t.route === route);
   const isHome = route === '#/';
+  const postMatch = route.match(/^#\/post\/([^/]+)\/(.+)$/);
   const items = [
+    ['刷新', () => {
+      if (!postMatch) return;
+      state.postCache.delete(postMatch[1] + '/' + decodeURIComponent(postMatch[2]));
+      if (route === routeHash(state.route)) renderPost(postMatch[1], decodeURIComponent(postMatch[2]));
+      else toast('已清除缓存，下次打开重新拉取');
+    }, !postMatch],
     ['关闭', () => closeTabsWhere((t) => t.route !== route), isHome],
     ['关闭其他', () => closeTabsWhere((t) => t.route === route, route), false],
     ['关闭左侧', () => closeTabsWhere((t) => state.tabs.indexOf(t) >= idx, route),
