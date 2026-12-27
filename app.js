@@ -1,0 +1,1002 @@
+'use strict';
+/* 代码回音 — 个人博客 SPA（hash 路由，零依赖）。
+   数据：data/index.json（分类+文章 meta）/ data/posts/<cat>/<slug>.json / data/search.json
+   管理：编辑密码（sessionStorage）+ POST /api/admin，保存提交 GitHub 后自动部署。 */
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  main: $('mainScroll'), view: $('view'),
+  drawer: $('drawer'), drawerTitle: $('drawerTitle'), drawerCount: $('drawerCount'),
+  docList: $('docList'), outlineList: $('outlineList'), floatingBar: $('floatingBar'),
+  searchInput: $('searchInput'), searchResults: $('searchResults'), toast: $('toast'),
+};
+const editorEls = {
+  modal: $('editorModal'), title: $('editorTitle'), status: $('editorStatus'),
+  text: $('editorText'), preview: $('editorPreview'),
+  fTitle: $('fTitle'), fCategory: $('fCategory'), fSlug: $('fSlug'),
+  fTags: $('fTags'), fDate: $('fDate'), fStatus: $('fStatus'), fOrder: $('fOrder'),
+  pwModal: $('passwordModal'), pw: $('passwordInput'),
+};
+const state = {
+  index: null,            // data/index.json
+  route: null,            // {name, category, slug, tag}
+  currentPost: null,      // 当前文章 json
+  headings: [],
+  drawerMode: null,
+  searchIndex: null, searchLoading: null, searchActive: -1,
+  loadSeq: 0,
+  editing: null,          // {original: {category, slug} | null}
+  uploadedPreviews: {},   // '/assets/x.jpg' -> dataURL（部署前预览）
+  adminFilter: { category: '', status: '' },
+};
+
+/* ---------------- 工具 ---------------- */
+function escapeHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+async function fetchJson(url) {
+  const res = await fetch(url, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(url + ' -> HTTP ' + res.status);
+  return res.json();
+}
+let toastTimer = null;
+function toast(msg) {
+  els.toast.textContent = msg; els.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2600);
+}
+function publishedPosts() { return state.index.posts.filter((p) => p.status === 'published'); }
+function categoryOf(slug) { return state.index.categories.find((c) => c.slug === slug); }
+function postHref(p) { return '#/post/' + p.category + '/' + p.slug; }
+function tagChips(tags) {
+  return (tags || []).map((t) =>
+    '<a class="tag-chip" href="#/tag/' + encodeURIComponent(t) + '">' + escapeHtml(t) + '</a>').join('');
+}
+function postListHtml(posts, showCategory) {
+  if (!posts.length) return '<div class="card post-list"><p class="loading" style="padding:12px">暂无文章</p></div>';
+  return '<div class="card post-list">' + posts.map((p) =>
+    '<a class="post-item" href="' + postHref(p) + '"><span class="p-title">' + escapeHtml(p.title) +
+    '</span><span class="p-meta">' +
+    (showCategory ? escapeHtml((categoryOf(p.category) || {}).name || p.category) + ' · ' : '') +
+    escapeHtml(p.date || '') + '</span></a>').join('') + '</div>';
+}
+
+/* highlight:start — 零依赖语法高亮（运行时对代码块做，不改数据、不改原文）
+   顺序扫描：注释/字符串先于关键字判定，字符串里的 #、注释里的引号不会误判。
+   输出仅在原文外包 <span class="tok-*">，textContent 与原文逐字一致。 */
+
+function escapeCodeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+const HL_KEYWORDS = {
+  python: new Set(('and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case').split(' ')),
+  bash: new Set(('if then else elif fi for while until do done case esac function select in time coproc').split(' ')),
+  sql: new Set(('SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE DROP ALTER ADD PRIMARY KEY NOT NULL DEFAULT AS JOIN LEFT RIGHT INNER OUTER FULL ON GROUP BY ORDER HAVING LIMIT OFFSET UNION ALL DISTINCT AND OR IN IS LIKE BETWEEN EXISTS CASE WHEN THEN ELSE END INDEX VIEW CONSTRAINT REFERENCES UNIQUE CHECK RETURNING WITH RECURSIVE OVER PARTITION').split(' ')),
+  powershell: new Set(('if else elseif foreach for while do switch function param return break continue try catch finally throw class enum using in begin process end filter workflow').split(' ')),
+  mermaid: new Set(('graph flowchart sequenceDiagram classDiagram stateDiagram erDiagram gantt pie journey gitGraph mindmap timeline subgraph end participant actor note loop alt opt par and rect activate deactivate LR RL TB BT TD direction').split(' ')),
+};
+const HL_BUILTINS = {
+  python: new Set(('print len range str int float bool list dict set tuple type isinstance issubclass super object open enumerate zip map filter sorted reversed min max sum abs round repr id hash iter next getattr setattr hasattr callable input format vars dir help Exception ValueError TypeError KeyError IndexError RuntimeError StopIteration NotImplementedError True False None Ellipsis NotImplemented').split(' ')),
+  bash: new Set(('echo cd pwd ls mkdir rm cp mv cat grep sed awk curl wget tar chmod chown export source alias set unset shift exit return local declare readonly test printf read sleep touch head tail find xargs sort uniq wc env which python python3 pip pip3 node npm npx git docker kubectl ssh scp rsync systemctl service journalctl ps kill top df du free uname hostname whoami sudo apt apt-get yum brew make gcc java go cargo').split(' ')),
+  sql: new Set(('INT INTEGER BIGINT SMALLINT VARCHAR CHAR TEXT BOOLEAN BOOL DATE TIMESTAMP DATETIME FLOAT DOUBLE DECIMAL NUMERIC SERIAL BIGSERIAL UUID JSON JSONB BLOB').split(' ')),
+};
+const HL_LANG_ALIAS = { py: 'python', python3: 'python', sh: 'bash', shell: 'bash', zsh: 'bash', ps1: 'powershell', ps: 'powershell', pwsh: 'powershell', dotenv: 'env' };
+
+function highlightCode(source, langRaw) {
+  const lang = HL_LANG_ALIAS[String(langRaw || '').toLowerCase()] || String(langRaw || '').toLowerCase();
+  const known = ['python', 'bash', 'sql', 'powershell', 'mermaid', 'env', 'gitignore'];
+  if (!source || !known.includes(lang)) return escapeCodeHtml(source);
+
+  let out = '';
+  let i = 0;
+  let prev = ''; // 上一个有意义 token 的文本（小写），用于 def/class 后命名判定
+  const n = source.length;
+
+  function emit(type, text) {
+    out += type ? '<span class="tok-' + type + '">' + escapeCodeHtml(text) + '</span>'
+                : escapeCodeHtml(text);
+    if (text.trim()) prev = text.toLowerCase();
+  }
+  function matchAt(re) {
+    const m = re.exec(source.slice(i));
+    return m ? m[0] : null;
+  }
+  // 从 i 处的引号开始扫描字符串，返回结束下标（不含）；处理转义与三引号
+  function scanQuoted(quote, allowEscape, doubleEscape) {
+    let j = i + quote.length;
+    while (j < n) {
+      if (allowEscape && source[j] === '\\') { j += 2; continue; }
+      if (source.startsWith(quote, j)) {
+        if (doubleEscape && source[j + quote.length] === quote) { j += quote.length * 2; continue; }
+        return j + quote.length;
+      }
+      if (quote.length === 1 && source[j] === '\n') return j; // 未闭合，到行尾为止
+      j++;
+    }
+    return n;
+  }
+
+  while (i < n) {
+    const ch = source[i];
+    let m;
+
+    // 空白
+    if ((m = matchAt(/^[ \t\r\n]+/))) { emit(null, m); i += m.length; continue; }
+
+    // 注释（先于字符串/关键字）
+    if (lang === 'powershell' && source.startsWith('<#', i)) {
+      const end = source.indexOf('#>', i + 2);
+      const text = source.slice(i, end < 0 ? n : end + 2);
+      emit('com', text); i += text.length; continue;
+    }
+    if (lang === 'sql' && source.startsWith('/*', i)) {
+      const end = source.indexOf('*/', i + 2);
+      const text = source.slice(i, end < 0 ? n : end + 2);
+      emit('com', text); i += text.length; continue;
+    }
+    if (lang === 'sql' && source.startsWith('--', i) && /[\s]/.test(source[i + 2] || ' ')) {
+      m = matchAt(/^--[^\n]*/); emit('com', m); i += m.length; continue;
+    }
+    if (lang === 'mermaid' && source.startsWith('%%', i)) {
+      m = matchAt(/^%%[^\n]*/); emit('com', m); i += m.length; continue;
+    }
+    if (ch === '#' && ['python', 'powershell', 'env', 'gitignore'].includes(lang)) {
+      m = matchAt(/^#[^\n]*/); emit('com', m); i += m.length; continue;
+    }
+    if (ch === '#' && lang === 'bash' && (i === 0 || /[\s;|&()]/.test(source[i - 1]))) {
+      m = matchAt(/^#[^\n]*/); emit('com', m); i += m.length; continue;
+    }
+
+    // 字符串（Python 带 r/b/f/u 前缀与三引号）
+    if (lang === 'python' && (m = matchAt(/^([rRbBfFuU]{0,3})('''|"""|'|")/))) {
+      const prefix = m.slice(0, m.length - (m.endsWith("'''") || m.endsWith('"""') ? 3 : 1));
+      const quote = m.slice(prefix.length);
+      i += prefix.length;
+      const end = scanQuoted(quote, !/[rR]/.test(prefix), false);
+      emit('str', prefix + source.slice(i, end)); i = end; continue;
+    }
+    if (ch === "'" || ch === '"' || (lang === 'sql' && ch === '`')) {
+      const isSingle = ch === "'";
+      const end = scanQuoted(ch,
+        lang === 'bash' || lang === 'powershell' ? !isSingle : lang !== 'sql',
+        (lang === 'sql' || lang === 'powershell') && isSingle);
+      emit('str', source.slice(i, end)); i = end; continue;
+    }
+
+    // Python 装饰器 @name.attr
+    if (lang === 'python' && ch === '@' && (m = matchAt(/^@[\w]+(?:\.[\w]+)*/))) {
+      emit('deco', m); i += m.length; continue;
+    }
+
+    // 变量 $VAR / ${VAR} / $1（bash、powershell、env）
+    if (ch === '$' && ['bash', 'powershell', 'env'].includes(lang) &&
+        (m = matchAt(/^\$\{[^}]*\}/) || matchAt(/^\$[\w:]+/) || matchAt(/^\$[@#?*!$-]/))) {
+      emit('var', m); i += m.length; continue;
+    }
+
+    // PowerShell 参数 -Name（仅跟在命令/标识符之后，避免误伤减法）
+    if (lang === 'powershell' && ch === '-' && /[a-z]/.test(prev) &&
+        (m = matchAt(/^-[A-Za-z][\w-]*/))) {
+      emit('prop', m); i += m.length; continue;
+    }
+
+    // 数字
+    if (/[0-9]/.test(ch) &&
+        (m = matchAt(/^0[xX][0-9a-fA-F_]+/) || matchAt(/^\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?/))) {
+      emit('num', m); i += m.length; continue;
+    }
+
+    // 标识符 / 关键字
+    const identRe = ['bash', 'powershell', 'mermaid'].includes(lang)
+      ? /^[^\W\d][\w-]*/u : /^[^\W\d]\w*/u;
+    if ((m = matchAt(identRe))) {
+      const word = m;
+      const lower = word.toLowerCase();
+      const after = source.slice(i + word.length);
+      const nextNonSpace = (after.match(/^\s*(\S)/) || [])[1] || '';
+      let type = null;
+      if (lang === 'env') {
+        if (/^\s*=/.test(after)) type = 'prop';
+      } else if (lang === 'gitignore') {
+        type = null;
+      } else if (lang === 'python') {
+        if (prev === 'def') type = 'fn';
+        else if (prev === 'class') type = 'type';
+        else if (HL_KEYWORDS.python.has(word)) type = 'kw';
+        else if (word === 'self' || word === 'cls') type = 'var';
+        else if (HL_BUILTINS.python.has(word)) type = 'builtin';
+        else if (nextNonSpace === '(') type = 'fn';
+        else if (/^[A-Z]/.test(word)) type = 'type';
+      } else if (lang === 'bash') {
+        if (HL_KEYWORDS.bash.has(word)) type = 'kw';
+        else if (/^\s*=/.test(after) && !after.startsWith('==')) type = 'var';
+        else if (HL_BUILTINS.bash.has(word)) type = 'builtin';
+        else if (nextNonSpace === '(') type = 'fn';
+      } else if (lang === 'sql') {
+        if (HL_KEYWORDS.sql.has(word.toUpperCase())) type = 'kw';
+        else if (HL_BUILTINS.sql.has(word.toUpperCase())) type = 'type';
+        else if (nextNonSpace === '(') type = 'fn';
+      } else if (lang === 'powershell') {
+        if (HL_KEYWORDS.powershell.has(lower)) type = 'kw';
+        else if (/^[A-Z][a-z]+-[A-Z]/.test(word)) type = 'fn'; // Verb-Noun cmdlet
+        else if (nextNonSpace === '(') type = 'fn';
+      } else if (lang === 'mermaid') {
+        if (HL_KEYWORDS.mermaid.has(word)) type = 'kw';
+        else if (/^[A-Z]/.test(word)) type = 'type';
+      }
+      emit(type, word); i += word.length; continue;
+    }
+
+    // 其余单字符（运算符/标点）原样输出
+    emit(null, ch); i += 1;
+  }
+  return out;
+}
+/* highlight:end */
+
+/* ---------------- 代码块：折叠 + 复制 ----------------
+   数据里只需裸 <pre><code class="language-python">…</code></pre>，
+   这里自动包装出语言标识、折叠与复制按钮。 */
+
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>';
+const COPY_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+
+function enhanceCodeBlocks(root) {
+  root.querySelectorAll('pre').forEach((pre) => {
+    if (pre.parentElement && pre.parentElement.classList.contains('code-block')) return;
+    const code = pre.querySelector('code');
+    let lang = '';
+    if (code) {
+      const m = (code.className || '').match(/language-([\w+-]+)/);
+      if (m) lang = m[1];
+    }
+    // 先保存原文再高亮：复制永远用原文，高亮只包 span 不改文本
+    const originalText = code ? code.textContent : pre.textContent;
+    if (code && lang) code.innerHTML = highlightCode(originalText, lang);
+    const wrap = document.createElement('div');
+    wrap.className = 'code-block';
+    const head = document.createElement('div');
+    head.className = 'code-head';
+    head.innerHTML =
+      '<span class="code-lang">' + escapeHtml(lang || 'code') + '</span>' +
+      '<button type="button" class="code-tool-btn code-copy">' + COPY_ICON + '复制</button>' +
+      '<button type="button" class="code-tool-btn code-fold" aria-expanded="true">' + CHEV + '折叠</button>';
+    pre.parentNode.insertBefore(wrap, pre);
+    wrap.appendChild(head);
+    wrap.appendChild(pre);
+
+    head.querySelector('.code-fold').addEventListener('click', (e) => {
+      const collapsed = wrap.classList.toggle('collapsed');
+      const btn = e.currentTarget;
+      btn.setAttribute('aria-expanded', String(!collapsed));
+      btn.innerHTML = CHEV + (collapsed ? '展开' : '折叠');
+    });
+    head.querySelector('.code-copy').addEventListener('click', async () => {
+      const text = originalText;
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('代码已复制');
+      } catch (err) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); toast('代码已复制'); }
+        catch (e2) { toast('复制失败，请手动选择'); }
+        ta.remove();
+      }
+    });
+  });
+}
+
+/* 轻量 Markdown 预览渲染（覆盖笔记常用语法；正式渲染在构建时完成） */
+function renderInlinePreview(text) {
+  const codes = [];
+  text = text.replace(/(`+)(.+?)\1/g, (m, ticks, code) => {
+    codes.push('<code>' + escapeHtml(code) + '</code>');
+    return '\x00' + (codes.length - 1) + '\x00';
+  });
+  text = escapeHtml(text);
+  text = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1">');
+  text = text.replace(/\[([^\]]+)\]\((https?:[^)]+|#[^)]*|\/[^)]*)\)/g,
+    '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  text = text.replace(/~~(.+?)~~/g, '<del>$1</del>');
+  text = text.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '<em>$1</em>');
+  codes.forEach((c, i) => { text = text.replace('\x00' + i + '\x00', c); });
+  return text;
+}
+
+function renderMarkdownPreview(md) {
+  const lines = String(md || '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  const isTableSep = (s) => /^\|?[\s:|-]+\|?$/.test(s) && s.includes('-');
+  while (i < lines.length) {
+    const line = lines[i];
+    const t = line.trim();
+    if (!t) { i++; continue; }
+    const fence = line.match(/^\s*(```+|~~~+)\s*([\w+-]*)\s*$/);
+    if (fence) {
+      const buf = []; i++;
+      while (i < lines.length && !/^\s*(```+|~~~+)\s*$/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      const cls = fence[2] ? ' class="language-' + escapeHtml(fence[2]) + '"' : '';
+      out.push('<pre><code' + cls + '>' + escapeHtml(buf.join('\n')) + '</code></pre>');
+      continue;
+    }
+    const h = t.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+    if (h) { out.push('<h' + h[1].length + '>' + renderInlinePreview(h[2]) + '</h' + h[1].length + '>'); i++; continue; }
+    if (/^(\*\*\*+|---+|___+)$/.test(t) && !(i + 1 < lines.length && isTableSep(lines[i + 1].trim()))) {
+      out.push('<hr>'); i++; continue;
+    }
+    if (t.startsWith('>')) {
+      const buf = [];
+      while (i < lines.length && lines[i].trim().startsWith('>')) buf.push(lines[i++].trim().replace(/^>\s?/, ''));
+      out.push('<blockquote>' + renderMarkdownPreview(buf.join('\n')) + '</blockquote>');
+      continue;
+    }
+    if (t.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1].trim())) {
+      const row = (s) => s.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const head = row(t); i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(row(lines[i++].trim()));
+      out.push('<table><thead><tr>' + head.map((c) => '<th>' + renderInlinePreview(c) + '</th>').join('') +
+        '</tr></thead><tbody>' + rows.map((r) => '<tr>' + head.map((_, k) =>
+          '<td>' + renderInlinePreview(r[k] || '') + '</td>').join('') + '</tr>').join('') + '</tbody></table>');
+      continue;
+    }
+    const listItem = line.match(/^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/);
+    if (listItem) {
+      const ordered = /\d/.test(listItem[2][0]);
+      const items = [];
+      while (i < lines.length) {
+        const m = lines[i].match(/^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/);
+        if (!m) break;
+        items.push({ indent: m[1].length, text: m[3] }); i++;
+      }
+      const base = items[0].indent;
+      out.push('<' + (ordered ? 'ol' : 'ul') + '>' + items.map((it) =>
+        '<li' + (it.indent > base ? ' style="margin-left:' + (it.indent - base) * 10 + 'px"' : '') + '>' +
+        renderInlinePreview(it.text) + '</li>').join('') + '</' + (ordered ? 'ol' : 'ul') + '>');
+      continue;
+    }
+    const buf = [t]; i++;
+    while (i < lines.length && lines[i].trim() &&
+           !/^\s*(```|~~~)/.test(lines[i]) && !/^#{1,6}\s/.test(lines[i].trim()) &&
+           !lines[i].trim().startsWith('>') && !/^(\s*)([-*+]|\d{1,3}[.)])\s+/.test(lines[i])) {
+      buf.push(lines[i++].trim());
+    }
+    out.push('<p>' + renderInlinePreview(buf.join(' ')) + '</p>');
+  }
+  return out.join('\n');
+}
+
+let previewTimer = null;
+
+/* ---------------- 抽屉（文档目录 / 笔记目录互斥，与左侧浮动按钮共存） ---------------- */
+function renderDocList() {
+  const cat = state.route && state.route.category;
+  const posts = publishedPosts().filter((p) => p.category === cat);
+  els.docList.innerHTML = posts.map((p) =>
+    '<button class="doc-item' + (state.currentPost && p.slug === state.currentPost.slug ? ' active' : '') +
+    '" data-slug="' + escapeHtml(p.slug) + '">' + escapeHtml(p.title) + '</button>').join('')
+    || '<div class="outline-empty">该分类暂无文章</div>';
+}
+els.docList.addEventListener('click', (e) => {
+  const btn = e.target.closest('.doc-item');
+  if (btn && state.route) location.hash = '#/post/' + state.route.category + '/' + btn.dataset.slug;
+});
+function renderOutline() {
+  els.outlineList.innerHTML = state.headings.length
+    ? state.headings.map((h) =>
+        '<button class="outline-item level-' + h.level + '" data-target="' + h.id + '">' +
+        escapeHtml(h.text) + '</button>').join('')
+    : '<div class="outline-empty">本篇暂无大纲</div>';
+}
+els.outlineList.addEventListener('click', (e) => {
+  const btn = e.target.closest('.outline-item');
+  if (!btn) return;
+  const target = document.getElementById(btn.dataset.target);
+  if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+function setActiveOutline(id) {
+  els.outlineList.querySelectorAll('.outline-item').forEach((el) => {
+    el.classList.toggle('active', el.dataset.target === id);
+  });
+}
+let spyRaf = null;
+els.main.addEventListener('scroll', () => {
+  if (spyRaf) return;
+  spyRaf = requestAnimationFrame(() => {
+    spyRaf = null;
+    if (!state.headings.length) return;
+    const mainTop = els.main.getBoundingClientRect().top;
+    let current = state.headings[0].id;
+    for (const h of state.headings) {
+      const el = document.getElementById(h.id);
+      if (!el) continue;
+      if (el.getBoundingClientRect().top - mainTop <= 90) current = h.id; else break;
+    }
+    setActiveOutline(current);
+  });
+});
+function setDrawer(mode) {
+  state.drawerMode = mode;
+  els.drawer.hidden = mode === null;
+  els.docList.hidden = mode !== 'doc';
+  els.outlineList.hidden = mode !== 'outline';
+  if (mode === 'doc') {
+    els.drawerTitle.textContent = '文档目录';
+    const n = publishedPosts().filter((p) => p.category === (state.route || {}).category).length;
+    els.drawerCount.textContent = '共 ' + n + ' 篇';
+    renderDocList();
+    const active = els.docList.querySelector('.doc-item.active');
+    if (active) active.scrollIntoView({ block: 'nearest' });
+  } else if (mode === 'outline') {
+    els.drawerTitle.textContent = '笔记目录';
+    els.drawerCount.textContent = state.headings.length ? '共 ' + state.headings.length + ' 节' : '';
+    renderOutline();
+  }
+  updateFloatingBar();
+}
+function updateFloatingBar() {
+  const onPost = state.route && state.route.name === 'post';
+  els.floatingBar.hidden = !onPost || els.main.scrollTop < 240;
+}
+els.main.addEventListener('scroll', updateFloatingBar, { passive: true });
+$('floatDoc').addEventListener('click', () => setDrawer('doc'));
+$('floatOutline').addEventListener('click', () => setDrawer('outline'));
+$('floatEdit').addEventListener('click', () => { if (state.currentPost) openEditorFor(state.currentPost); });
+$('floatRedeploy').addEventListener('click', redeploy);
+$('drawerClose').addEventListener('click', () => setDrawer(null));
+
+/* ---------------- 前台页面 ---------------- */
+function renderHome() {
+  const { blog, categories } = state.index;
+  const latest = [...publishedPosts()]
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.order - a.order).slice(0, 20);
+  els.view.innerHTML =
+    '<section class="card hero"><h1>' + escapeHtml(blog.name) + '</h1><p>' +
+    escapeHtml(blog.subtitle) + '</p></section>' +
+    '<h2 class="section-title">分类</h2><div class="cat-grid">' +
+    categories.map((c) =>
+      '<a class="card cat-card" href="#/category/' + c.slug + '"><h3>' + escapeHtml(c.name) +
+      '</h3><p>' + escapeHtml(c.desc || '') + '</p><div class="cat-count">共 ' + c.count + ' 篇</div></a>'
+    ).join('') + '</div>' +
+    '<h2 class="section-title">最新文章</h2>' + postListHtml(latest, true) +
+    '<footer class="page-footer">' + escapeHtml(blog.name) + ' · ' + escapeHtml(blog.subtitle) + '</footer>';
+}
+function renderCategory(slug) {
+  const cat = categoryOf(slug);
+  if (!cat) { els.view.innerHTML = '<p class="load-error">分类不存在</p>'; return; }
+  const posts = publishedPosts().filter((p) => p.category === slug);
+  els.view.innerHTML =
+    '<section class="card list-head"><h1>' + escapeHtml(cat.name) + '</h1><p>' +
+    escapeHtml(cat.desc || '') + '（共 ' + posts.length + ' 篇）</p></section>' +
+    postListHtml(posts, false);
+}
+function renderTags() {
+  els.view.innerHTML = '<section class="card list-head"><h1>标签</h1></section>' +
+    '<div class="card" style="padding:22px">' +
+    (state.index.tags.map((t) =>
+      '<a class="tag-chip" href="#/tag/' + encodeURIComponent(t.tag) + '">' +
+      escapeHtml(t.tag) + ' · ' + t.count + '</a>').join('') || '<p class="loading">暂无标签</p>') + '</div>';
+}
+function renderTag(tag) {
+  const posts = publishedPosts().filter((p) => (p.tags || []).includes(tag));
+  els.view.innerHTML = '<section class="card list-head"><h1>标签：' + escapeHtml(tag) +
+    '</h1><p>共 ' + posts.length + ' 篇</p></section>' + postListHtml(posts, true);
+}
+
+async function renderPost(category, slug) {
+  const seq = ++state.loadSeq;
+  els.view.innerHTML = '<p class="loading">正在加载文章…</p>';
+  try {
+    const post = await fetchJson('data/posts/' + category + '/' + slug + '.json');
+    if (seq !== state.loadSeq) return;
+    state.currentPost = post;
+    document.title = post.title + ' · 代码回音';
+    const cat = categoryOf(category);
+    const pn = (q, label, cls) => q
+      ? '<a class="card ' + cls + '" href="' + postHref(q) + '"><div class="pn-label">' + label +
+        '</div>' + escapeHtml(q.title) + '</a>'
+      : '<span class="pn-empty"></span>';
+    els.view.innerHTML =
+      '<section class="card head-card"><h1 class="note-title">' + escapeHtml(post.title) + '</h1>' +
+      '<div class="note-meta"><span class="meta-item">分类 <b><a href="#/category/' + category + '">' +
+      escapeHtml(cat ? cat.name : category) + '</a></b></span>' +
+      (post.date ? '<span class="meta-item">日期 <b>' + escapeHtml(post.date) + '</b></span>' : '') + '</div>' +
+      '<div class="head-actions">' +
+      '<button id="btnDocDrawer" class="action-btn" type="button">文档目录</button>' +
+      '<button id="btnOutlineDrawer" class="action-btn" type="button">笔记目录</button>' +
+      '<button id="btnEdit" class="action-btn" type="button">编辑正文</button>' +
+      '<button id="btnRedeploy" class="action-btn" type="button">重新部署</button></div>' +
+      (post.tags && post.tags.length ? '<div class="post-tags">' + tagChips(post.tags) + '</div>' : '') +
+      '<nav class="tabs"><span class="tab tab-active">笔记</span></nav></section>' +
+      '<article class="card body-card"><div id="noteBody" class="note-body">' + post.html + '</div></article>' +
+      '<div class="prev-next">' + pn(post.prev, '← 上一篇', '') + pn(post.next, '下一篇 →', 'pn-next') + '</div>' +
+      '<footer class="page-footer">代码回音 · 记录学习，听见回音</footer>';
+    enhanceCodeBlocks($('noteBody'));
+    state.headings = post.headings || [];
+    renderOutline(); renderDocList();
+    if (state.drawerMode) setDrawer(state.drawerMode);
+    $('btnDocDrawer').addEventListener('click', () =>
+      setDrawer(state.drawerMode === 'doc' ? null : 'doc'));
+    $('btnOutlineDrawer').addEventListener('click', () =>
+      setDrawer(state.drawerMode === 'outline' ? null : 'outline'));
+    $('btnEdit').addEventListener('click', () => openEditorFor(post));
+    $('btnRedeploy').addEventListener('click', redeploy);
+    els.main.scrollTop = 0;
+    updateFloatingBar();
+  } catch (err) {
+    if (seq !== state.loadSeq) return;
+    els.view.innerHTML = '<p class="load-error">文章加载失败（' + escapeHtml(err.message) + '）</p>';
+  }
+}
+
+/* ---------------- 路由 ---------------- */
+function parseRoute() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
+    .map(decodeURIComponent);
+  if (!parts.length) return { name: 'home' };
+  if (parts[0] === 'category' && parts[1]) return { name: 'category', category: parts[1] };
+  if (parts[0] === 'post' && parts[1] && parts[2]) return { name: 'post', category: parts[1], slug: parts[2] };
+  if (parts[0] === 'tags') return { name: 'tags' };
+  if (parts[0] === 'tag' && parts[1]) return { name: 'tag', tag: parts[1] };
+  if (parts[0] === 'admin') return { name: 'admin' };
+  return { name: 'home' };
+}
+function route() {
+  if (!state.index) return;
+  state.route = parseRoute();
+  closeSearch();
+  if (state.route.name !== 'post') {
+    state.currentPost = null; state.headings = [];
+    setDrawer(null); els.main.scrollTop = 0;
+    document.title = '代码回音';
+  }
+  updateFloatingBar();
+  const r = state.route;
+  if (r.name === 'home') renderHome();
+  else if (r.name === 'category') renderCategory(r.category);
+  else if (r.name === 'tags') renderTags();
+  else if (r.name === 'tag') renderTag(r.tag);
+  else if (r.name === 'admin') renderAdmin();
+  else if (r.name === 'post') renderPost(r.category, r.slug);
+}
+window.addEventListener('hashchange', route);
+
+/* ---------------- 搜索 ---------------- */
+function ensureSearchIndex() {
+  if (state.searchIndex) return Promise.resolve(state.searchIndex);
+  if (!state.searchLoading) {
+    state.searchLoading = fetchJson('data/search.json')
+      .then((d) => { state.searchIndex = d; return d; })
+      .catch(() => { state.searchLoading = null; return []; });
+  }
+  return state.searchLoading;
+}
+function highlight(text, query) {
+  const i = text.toLowerCase().indexOf(query.toLowerCase());
+  if (i < 0) return escapeHtml(text);
+  return escapeHtml(text.slice(0, i)) + '<mark>' + escapeHtml(text.slice(i, i + query.length)) +
+    '</mark>' + escapeHtml(text.slice(i + query.length));
+}
+function closeSearch() { els.searchResults.hidden = true; state.searchActive = -1; }
+let searchTimer = null;
+els.searchInput.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => {
+    const q = els.searchInput.value.trim();
+    if (!q) { closeSearch(); return; }
+    const index = await ensureSearchIndex();
+    const hits = index.filter((it) =>
+      it.title.toLowerCase().includes(q.toLowerCase()) ||
+      it.text.toLowerCase().includes(q.toLowerCase())).slice(0, 20);
+    els.searchResults.innerHTML = hits.length ? hits.map((it) => {
+      const i = it.text.toLowerCase().indexOf(q.toLowerCase());
+      const snippet = i >= 0 ? it.text.slice(Math.max(0, i - 30), i + 70).replace(/\n/g, ' ') : '';
+      return '<button class="search-item" data-cat="' + it.category + '" data-slug="' + it.slug +
+        '"><div class="s-title">' + highlight(it.title, q) + '</div>' +
+        (snippet ? '<div class="s-snippet">' + highlight(snippet, q) + '</div>' : '') + '</button>';
+    }).join('') : '<div class="search-empty">无结果</div>';
+    els.searchResults.hidden = false;
+    state.searchActive = -1;
+  }, 200);
+});
+els.searchResults.addEventListener('click', (e) => {
+  const btn = e.target.closest('.search-item');
+  if (!btn) return;
+  location.hash = '#/post/' + btn.dataset.cat + '/' + btn.dataset.slug;
+  closeSearch(); els.searchInput.value = '';
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.search-wrap')) closeSearch();
+});
+
+/* ---------------- 主题 ---------------- */
+$('themeToggle').addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('blog-theme', next); } catch (e) {}
+});
+
+/* ---------------- 密码 / API ---------------- */
+let passwordResolve = null;
+function storedPassword() {
+  try { return sessionStorage.getItem('edit-password') || ''; } catch (e) { return ''; }
+}
+function askPassword() {
+  const existing = storedPassword();
+  if (existing) return Promise.resolve(existing);
+  return new Promise((resolve) => {
+    passwordResolve = resolve;
+    editorEls.pw.value = '';
+    editorEls.pwModal.hidden = false;
+    editorEls.pw.focus();
+  });
+}
+function closePassword(value) {
+  editorEls.pwModal.hidden = true;
+  if (passwordResolve) { passwordResolve(value); passwordResolve = null; }
+}
+$('btnPasswordCancel').addEventListener('click', () => closePassword(''));
+$('btnPasswordOk').addEventListener('click', () => {
+  const v = editorEls.pw.value;
+  if (v) { try { sessionStorage.setItem('edit-password', v); } catch (e) {} }
+  closePassword(v);
+});
+editorEls.pw.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('btnPasswordOk').click();
+  if (e.key === 'Escape') closePassword('');
+});
+function forgetPassword() { try { sessionStorage.removeItem('edit-password'); } catch (e) {} }
+
+async function postJson(url, payload) {
+  const res = await fetch(url, { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  return { status: res.status, data };
+}
+async function adminCall(action, payload) {
+  const pw = await askPassword();
+  if (!pw) return null;
+  const { status, data } = await postJson('/api/admin', { password: pw, action, ...payload });
+  if (status === 401) { forgetPassword(); toast('密码错误'); return null; }
+  if (status !== 200 || !data.ok) { toast('操作失败：' + (data.error || ('HTTP ' + status))); return null; }
+  if (data.warning) toast(data.warning);
+  return data;
+}
+async function redeploy() {
+  const pw = await askPassword();
+  if (!pw) return;
+  const { status, data } = await postJson('/api/redeploy', { password: pw });
+  if (status === 401) { forgetPassword(); toast('密码错误'); return; }
+  toast(status === 200 && data.ok ? '已触发重新部署' : '重新部署失败：' + (data.error || status));
+}
+/* 部署轮询：反复拉 index.json 直到 predicate 成立或超时 */
+async function pollIndex(predicate, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 150000);
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 5000));
+    try {
+      const idx = await fetchJson('data/index.json?t=' + Date.now());
+      if (predicate(idx)) { state.index = idx; return true; }
+    } catch (e) { /* 部署期间短暂失败，继续 */ }
+  }
+  return false;
+}
+async function refreshIndex() {
+  state.index = await fetchJson('data/index.json?t=' + Date.now());
+  state.searchIndex = null; state.searchLoading = null;
+}
+
+/* ---------------- 管理面板 ---------------- */
+async function renderAdmin() {
+  const pw = await askPassword();
+  if (!pw) { location.hash = '#/'; return; }
+  const { categories, posts } = state.index;
+  const f = state.adminFilter;
+  const filtered = posts.filter((p) =>
+    (!f.category || p.category === f.category) && (!f.status || p.status === f.status));
+  els.view.innerHTML =
+    '<div class="admin-head"><h1>管理</h1><span class="editor-spacer"></span>' +
+    '<button id="btnNewPost" class="action-btn action-primary" type="button">新建文章</button>' +
+    '<button id="btnAdminRedeploy" class="action-btn" type="button">重新部署</button></div>' +
+
+    '<section class="card admin-card"><h2>分类</h2><div id="catRows">' +
+    categories.map((c, i) =>
+      '<div class="admin-row" data-i="' + i + '">' +
+      '<input class="c-name grow" value="' + escapeHtml(c.name) + '" placeholder="分类名">' +
+      '<input class="c-slug" value="' + escapeHtml(c.slug) + '" placeholder="slug" style="width:130px">' +
+      '<input class="c-desc grow" value="' + escapeHtml(c.desc || '') + '" placeholder="简介">' +
+      '<input class="c-order" type="number" value="' + c.order + '" style="width:70px" title="排序">' +
+      '<span class="badge">' + c.count + ' 篇</span>' +
+      '<button class="action-btn btn-small btn-danger c-del" type="button">删除</button></div>').join('') +
+    '</div><div class="admin-row"><button id="btnAddCat" class="action-btn btn-small" type="button">+ 新建分类</button>' +
+    '<span class="editor-spacer"></span><span id="catStatus" class="editor-status"></span>' +
+    '<button id="btnSaveCats" class="action-btn btn-small action-primary" type="button">保存分类并部署</button></div></section>' +
+
+    '<section class="card admin-card"><h2>文章（共 ' + posts.length + ' 篇，含草稿）</h2>' +
+    '<div class="admin-filters"><select id="fltCat"><option value="">全部分类</option>' +
+    categories.map((c) => '<option value="' + c.slug + '"' + (f.category === c.slug ? ' selected' : '') + '>' +
+      escapeHtml(c.name) + '</option>').join('') + '</select>' +
+    '<select id="fltStatus"><option value="">全部状态</option>' +
+    '<option value="published"' + (f.status === 'published' ? ' selected' : '') + '>已发布</option>' +
+    '<option value="draft"' + (f.status === 'draft' ? ' selected' : '') + '>草稿</option></select>' +
+    '<span id="postStatus" class="editor-status"></span></div><div id="postRows">' +
+    filtered.map((p) =>
+      '<div class="admin-row" data-cat="' + p.category + '" data-slug="' + p.slug + '">' +
+      '<span class="admin-post-title">' + escapeHtml(p.title) + '</span>' +
+      '<span class="badge">' + escapeHtml((categoryOf(p.category) || {}).name || p.category) + '</span>' +
+      '<span class="badge' + (p.status === 'draft' ? ' draft' : '') + '">' +
+      (p.status === 'draft' ? '草稿' : '已发布') + '</span>' +
+      '<button class="action-btn btn-small p-edit" type="button">编辑</button>' +
+      '<button class="action-btn btn-small p-toggle" type="button">' +
+      (p.status === 'draft' ? '发布' : '转草稿') + '</button>' +
+      '<button class="action-btn btn-small btn-danger p-del" type="button">删除</button></div>').join('') +
+    '</div></section>';
+
+  $('btnNewPost').addEventListener('click', () => openEditorNew());
+  $('btnAdminRedeploy').addEventListener('click', redeploy);
+  $('fltCat').addEventListener('change', (e) => { state.adminFilter.category = e.target.value; renderAdmin(); });
+  $('fltStatus').addEventListener('change', (e) => { state.adminFilter.status = e.target.value; renderAdmin(); });
+
+  $('btnAddCat').addEventListener('click', () => {
+    const row = document.createElement('div');
+    row.className = 'admin-row';
+    row.innerHTML = '<input class="c-name grow" placeholder="分类名">' +
+      '<input class="c-slug" placeholder="slug（a-z0-9-_）" style="width:130px">' +
+      '<input class="c-desc grow" placeholder="简介">' +
+      '<input class="c-order" type="number" value="99" style="width:70px">' +
+      '<span class="badge">0 篇</span>' +
+      '<button class="action-btn btn-small btn-danger c-del" type="button">删除</button>';
+    $('catRows').appendChild(row);
+    bindCatDelete(row);
+  });
+  function bindCatDelete(row) {
+    row.querySelector('.c-del').addEventListener('click', () => {
+      const slug = row.querySelector('.c-slug').value.trim();
+      const n = state.index.posts.filter((p) => p.category === slug).length;
+      if (n > 0) { toast('该分类下还有 ' + n + ' 篇文章，先移动或删除文章再删分类'); return; }
+      row.remove();
+    });
+  }
+  els.view.querySelectorAll('#catRows .admin-row').forEach(bindCatDelete);
+
+  $('btnSaveCats').addEventListener('click', async () => {
+    const cats = [...els.view.querySelectorAll('#catRows .admin-row')].map((row) => ({
+      name: row.querySelector('.c-name').value.trim(),
+      slug: row.querySelector('.c-slug').value.trim(),
+      desc: row.querySelector('.c-desc').value.trim(),
+      order: parseInt(row.querySelector('.c-order').value, 10) || 99,
+    }));
+    if (cats.some((c) => !c.name || !/^[a-z0-9][a-z0-9-_]*$/.test(c.slug))) {
+      toast('分类名不能为空，slug 只能用小写字母/数字/-/_'); return;
+    }
+    $('catStatus').textContent = '正在提交…';
+    const data = await adminCall('save_categories', { categories: cats });
+    if (!data) { $('catStatus').textContent = ''; return; }
+    $('catStatus').textContent = '已提交，部署中…';
+    const ok = await pollIndex((idx) =>
+      idx.categories.length === cats.length &&
+      cats.every((c) => idx.categories.some((x) => x.slug === c.slug && x.name === c.name)));
+    toast(ok ? '分类已上线' : '已提交，稍后刷新查看');
+    if (ok) renderAdmin();
+  });
+
+  els.view.querySelectorAll('#postRows .admin-row').forEach((row) => {
+    const category = row.dataset.cat, slug = row.dataset.slug;
+    row.querySelector('.p-edit').addEventListener('click', async () => {
+      const data = await adminCall('get_post', { category, slug });
+      if (data) openEditor(data.post, { category, slug });
+    });
+    row.querySelector('.p-toggle').addEventListener('click', async () => {
+      const data = await adminCall('get_post', { category, slug });
+      if (!data) return;
+      const post = data.post;
+      post.status = post.status === 'draft' ? 'published' : 'draft';
+      $('postStatus').textContent = '正在提交…';
+      const saved = await adminCall('save_post', { post, original: { category, slug } });
+      if (!saved) { $('postStatus').textContent = ''; return; }
+      $('postStatus').textContent = '已提交，部署中…';
+      const ok = await pollIndex((idx) => {
+        const p = idx.posts.find((x) => x.category === category && x.slug === slug);
+        return p && p.status === post.status;
+      });
+      toast(ok ? '状态已更新并上线' : '已提交，稍后刷新查看');
+      if (ok) renderAdmin();
+    });
+    row.querySelector('.p-del').addEventListener('click', async () => {
+      if (!confirm('确定删除这篇文章？删除后自动部署下线（仓库历史里可恢复）。')) return;
+      $('postStatus').textContent = '正在删除…';
+      const data = await adminCall('delete_post', { category, slug });
+      if (!data) { $('postStatus').textContent = ''; return; }
+      $('postStatus').textContent = '已删除，部署中…';
+      const ok = await pollIndex((idx) =>
+        !idx.posts.some((x) => x.category === category && x.slug === slug));
+      toast(ok ? '文章已删除并下线' : '已提交，稍后刷新查看');
+      if (ok) renderAdmin();
+    });
+  });
+}
+
+/* ---------------- 文章编辑器（全屏弹窗） ---------------- */
+function fillCategoryOptions(selected) {
+  editorEls.fCategory.innerHTML = state.index.categories.map((c) =>
+    '<option value="' + c.slug + '"' + (c.slug === selected ? ' selected' : '') + '>' +
+    escapeHtml(c.name) + '</option>').join('');
+}
+function openEditor(post, original) {
+  state.editing = { original: original || null };
+  fillCategoryOptions(post.category);
+  editorEls.title.textContent = post.title || '新建文章';
+  editorEls.fTitle.value = post.title || '';
+  editorEls.fSlug.value = post.slug || '';
+  editorEls.fTags.value = (post.tags || []).join(', ');
+  editorEls.fDate.value = post.date || new Date().toISOString().slice(0, 10);
+  editorEls.fStatus.value = post.status || 'published';
+  editorEls.fOrder.value = post.order != null ? post.order : 9999;
+  editorEls.text.value = post.content || '';
+  editorEls.status.textContent = '';
+  editorEls.modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  refreshPreview();
+  editorEls.text.focus();
+}
+function openEditorNew() {
+  const now = new Date();
+  const stamp = now.toISOString().slice(0, 10).replace(/-/g, '') + '-' +
+    now.toTimeString().slice(0, 8).replace(/:/g, '');
+  const firstCat = state.index.categories[0];
+  const maxOrder = Math.max(0, ...state.index.posts
+    .filter((p) => firstCat && p.category === firstCat.slug).map((p) => p.order || 0));
+  openEditor({ category: firstCat ? firstCat.slug : '', slug: 'post-' + stamp,
+    title: '', tags: [], date: now.toISOString().slice(0, 10),
+    status: 'draft', order: maxOrder + 1, content: '' }, null);
+}
+async function openEditorFor(post) {
+  const data = await adminCall('get_post', { category: post.category, slug: post.slug });
+  if (data) openEditor(data.post, { category: post.category, slug: post.slug });
+}
+function closeEditor() {
+  editorEls.modal.hidden = true;
+  document.body.style.overflow = '';
+  state.editing = null;
+}
+$('btnEditorCancel').addEventListener('click', closeEditor);
+$('btnEditorClose').addEventListener('click', closeEditor);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !editorEls.modal.hidden && editorEls.pwModal.hidden) closeEditor();
+});
+editorEls.fTitle.addEventListener('input', () => {
+  editorEls.title.textContent = editorEls.fTitle.value || '新建文章';
+});
+
+function refreshPreview() {
+  let html = renderMarkdownPreview(editorEls.text.value) || '<p class="loading">（空）</p>';
+  for (const [url, dataUrl] of Object.entries(state.uploadedPreviews)) {
+    html = html.split('src="' + url + '"').join('src="' + dataUrl + '"');
+  }
+  editorEls.preview.innerHTML = html;
+  enhanceCodeBlocks(editorEls.preview);
+}
+editorEls.text.addEventListener('input', () => {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(refreshPreview, 200);
+});
+
+$('btnEditorSave').addEventListener('click', async () => {
+  const post = {
+    title: editorEls.fTitle.value.trim(),
+    category: editorEls.fCategory.value,
+    slug: editorEls.fSlug.value.trim(),
+    tags: editorEls.fTags.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+    date: editorEls.fDate.value,
+    status: editorEls.fStatus.value,
+    order: parseInt(editorEls.fOrder.value, 10) || 9999,
+    content: editorEls.text.value,
+  };
+  if (!post.title) { toast('标题不能为空'); return; }
+  if (!/^[a-z0-9][a-z0-9-_]*$/.test(post.slug)) { toast('slug 只能用小写字母/数字/-/_'); return; }
+  const btn = $('btnEditorSave');
+  btn.disabled = true;
+  editorEls.status.textContent = '正在提交…';
+  try {
+    const data = await adminCall('save_post',
+      { post, original: state.editing ? state.editing.original : null });
+    if (!data) { editorEls.status.textContent = '保存失败（见提示）'; return; }
+    editorEls.status.textContent = '已提交，部署中…（约 30–60 秒）';
+    const ok = await pollIndex((idx) => {
+      const p = idx.posts.find((x) => x.category === post.category && x.slug === post.slug);
+      return p && p.title === post.title && p.status === post.status;
+    });
+    if (ok) {
+      toast('已保存并上线');
+      closeEditor();
+      if (state.route && state.route.name === 'admin') renderAdmin();
+      else location.hash = '#/post/' + post.category + '/' + post.slug;
+      if (state.route && state.route.name === 'post') route();
+    } else {
+      editorEls.status.textContent = '已提交，但未确认上线，请稍后刷新查看';
+    }
+  } finally { btn.disabled = false; }
+});
+
+/* ---------------- 图片上传（压缩 -> base64 -> api 存仓库） ---------------- */
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const scale = Math.min(1, 1600 / img.naturalWidth);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.naturalWidth * scale);
+      canvas.height = Math.round(img.naturalHeight * scale);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('压缩失败')), type, 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片读取失败')); };
+    img.src = url;
+  });
+}
+async function uploadImageFile(file) {
+  if (!file || !file.type.startsWith('image/')) { toast('只支持图片文件'); return; }
+  editorEls.status.textContent = '图片压缩上传中…';
+  try {
+    const blob = file.type === 'image/gif' ? file : await compressImage(file);
+    if (blob.size > 3 * 1024 * 1024) { toast('图片过大（上限 3MB）'); editorEls.status.textContent = ''; return; }
+    const dataUrl = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result); r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+    const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/gif' ? 'gif' : 'jpg';
+    const data = await adminCall('upload_image', {
+      filename: 'image.' + ext, dataBase64: String(dataUrl).split(',')[1],
+    });
+    if (!data) { editorEls.status.textContent = '图片上传失败'; return; }
+    state.uploadedPreviews[data.url] = dataUrl;
+    const ta = editorEls.text;
+    const insert = '\n![](' + data.url + ')\n';
+    ta.setRangeText(insert, ta.selectionStart, ta.selectionEnd, 'end');
+    editorEls.status.textContent = '图片已上传（随保存一起部署上线）';
+    refreshPreview();
+    ta.focus();
+  } catch (err) {
+    toast('图片处理失败：' + err.message);
+    editorEls.status.textContent = '';
+  }
+}
+$('btnUploadImage').addEventListener('click', () => $('imageFile').click());
+$('imageFile').addEventListener('change', (e) => {
+  if (e.target.files[0]) uploadImageFile(e.target.files[0]);
+  e.target.value = '';
+});
+editorEls.text.addEventListener('paste', (e) => {
+  const file = [...(e.clipboardData || {}).files || []].find((f) => f.type.startsWith('image/'));
+  if (file) { e.preventDefault(); uploadImageFile(file); }
+});
+editorEls.text.addEventListener('dragover', (e) => e.preventDefault());
+editorEls.text.addEventListener('drop', (e) => {
+  const file = [...(e.dataTransfer || {}).files || []].find((f) => f.type.startsWith('image/'));
+  if (file) { e.preventDefault(); uploadImageFile(file); }
+});
+
+/* ---------------- 启动 ---------------- */
+(async () => {
+  try {
+    state.index = await fetchJson('data/index.json');
+    route();
+  } catch (err) {
+    els.view.innerHTML = '<p class="load-error">数据加载失败（' + escapeHtml(err.message) +
+      '）。请通过 http(s) 打开本站。</p>';
+  }
+})();

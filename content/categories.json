@@ -1,0 +1,4 @@
+[
+  {"slug": "langgraph", "name": "LangGraph", "desc": "LangGraph 教程笔记：图编排、状态管理与 Agent 模式", "order": 1},
+  {"slug": "langchain", "name": "LangChain", "desc": "LangChain 教程笔记：模型、链、RAG 与 Agent 实战", "order": 2}
+]
