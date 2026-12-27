@@ -1,0 +1,7 @@
+{
+  "name": "my-blog-system",
+  "private": true,
+  "scripts": {
+    "build": "python3 build_data.py"
+  }
+}
