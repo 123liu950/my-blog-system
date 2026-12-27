@@ -138,7 +138,7 @@ body.sidebar-collapsed .sidebar { display: none; }
 .tree-cat.open .tree-posts { display: block; }
 .tree-post {
   display: block; width: 100%; text-align: left; padding: 3px 12px 3px 30px;
-  font-size: 13px; line-height: 1.45; color: var(--sidebar-fg);
+  font-size: 14px; line-height: 1.35; color: var(--sidebar-fg);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tree-post:hover { background: var(--hover); }
@@ -159,7 +159,7 @@ body.sidebar-collapsed .sidebar { display: none; }
 .outline-list { padding: 0 6px; }
 .outline-item {
   display: block; width: 100%; text-align: left; padding: 3px 8px;
-  font-size: 13px; line-height: 1.45; color: var(--sidebar-fg); border-radius: 4px;
+  font-size: 14px; line-height: 1.35; color: var(--sidebar-fg); border-radius: 4px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .outline-item:hover { background: var(--hover); }
@@ -308,7 +308,7 @@ body.sidebar-collapsed .sidebar { display: none; }
 .code-tool-btn:hover { background: var(--hover); color: var(--text); }
 .code-block pre { margin: 0; padding: 10px 14px; overflow-x: auto; }
 .code-block pre code {
-  font-family: var(--mono); font-size: 13px; line-height: 1.45;
+  font-family: var(--mono); font-size: 14px; line-height: 1.35;
   background: none; padding: 0; color: var(--text); white-space: pre;
 }
 .code-block.collapsed pre { display: none; }
