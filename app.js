@@ -461,7 +461,9 @@ function renderHome() {
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.order - a.order).slice(0, 20);
   els.view.innerHTML =
     '<section class="card hero"><h1>' + escapeHtml(blog.name) + '</h1><p>' +
-    escapeHtml(blog.subtitle) + '</p></section>' +
+    escapeHtml(blog.subtitle) + '</p><div class="hero-stats"><span><b>' +
+    publishedPosts().length + '</b> 篇文章</span><span><b>' + categories.length +
+    '</b> 个分类</span></div></section>' +
     '<h2 class="section-title">分类</h2><div class="cat-grid">' +
     categories.map((c) =>
       '<a class="card cat-card" href="#/category/' + c.slug + '"><h3>' + escapeHtml(c.name) +
