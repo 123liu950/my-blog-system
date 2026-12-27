@@ -138,7 +138,7 @@ body.sidebar-collapsed .sidebar { display: none; }
 .tree-cat.open .tree-posts { display: block; }
 .tree-post {
   display: block; width: 100%; text-align: left; padding: 3px 12px 3px 30px;
-  font-size: 14px; line-height: 1.35; color: var(--sidebar-fg);
+  font-size: 13px; line-height: 1.45; color: var(--sidebar-fg);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tree-post:hover { background: var(--hover); }
@@ -159,7 +159,7 @@ body.sidebar-collapsed .sidebar { display: none; }
 .outline-list { padding: 0 6px; }
 .outline-item {
   display: block; width: 100%; text-align: left; padding: 3px 8px;
-  font-size: 14px; line-height: 1.35; color: var(--sidebar-fg); border-radius: 4px;
+  font-size: 13px; line-height: 1.45; color: var(--sidebar-fg); border-radius: 4px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .outline-item:hover { background: var(--hover); }
