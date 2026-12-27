@@ -409,7 +409,7 @@ def main():
     if dist.exists():
         shutil.rmtree(dist)
     (dist / "data/posts").mkdir(parents=True)
-    for name in ("index.html", "styles.css", "app.js"):
+    for name in ("index.html", "styles.css", "app.js", "favicon.svg", "favicon-32.png", "apple-touch-icon.png"):
         shutil.copyfile(ROOT / name, dist / name)
     assets_src = ROOT / "content/assets"
     if assets_src.exists():
