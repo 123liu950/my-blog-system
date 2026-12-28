@@ -580,3 +580,5 @@ body.sidebar-collapsed .sidebar { display: none; }
   border-radius: 4px; cursor: pointer;
 }
 .md-color-clear:hover { background: var(--hover); }
+
+.post-meta-top { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }

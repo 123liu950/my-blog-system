@@ -859,13 +859,14 @@ async function renderPost(category, slug) {
       ? '<a class="card ' + cls + '" href="' + postHref(q) + '"><div class="pn-label">' + label +
         '</div>' + escapeHtml(q.title) + '</a>'
       : '<span class="pn-empty"></span>';
+    const hasH1 = /^\s*<h1[ >]/.test(post.html || '');
     els.view.innerHTML =
-      '<section class="card head-card"><h1 class="note-title">' + escapeHtml(post.title) + '</h1>' +
-      '<div class="note-meta"><span class="meta-item">分类 <b><a href="#/category/' + category + '">' +
+      '<article class="card body-card">' +
+      '<div class="note-meta post-meta-top"><span class="meta-item">分类 <b><a href="#/category/' + category + '">' +
       escapeHtml(cat ? cat.name : category) + '</a></b></span>' +
       (post.date ? '<span class="meta-item">日期 <b>' + escapeHtml(post.date) + '</b></span>' : '') + '</div>' +
-      '</section>' +
-      '<article class="card body-card"><div id="noteBody" class="note-body">' + post.html + '</div></article>' +
+      (hasH1 ? '' : '<h1 class="note-title">' + escapeHtml(post.title) + '</h1>') +
+      '<div id="noteBody" class="note-body">' + post.html + '</div></article>' +
       '<div class="prev-next">' + pn(post.prev, '← 上一篇', '') + pn(post.next, '下一篇 →', 'pn-next') + '</div>' +
       '<footer class="page-footer">代码回音 · 记录学习，听见回音</footer>';
     enhanceCodeBlocks($('noteBody'));
