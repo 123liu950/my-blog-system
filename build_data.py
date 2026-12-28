@@ -62,6 +62,12 @@ def render_inline(text):
     text = html_mod.escape(text, quote=False)
     # 2.5) 白名单还原无属性的 <u>/<sup>/<sub>（工具栏下划线/上下标）
     text = re.sub(r"&lt;(/?)(u|sup|sub)&gt;", r"<\1\2>", text)
+    # 2.6) 白名单还原颜色 span：仅 style="color:#hex" / "background-color:#hex"
+    # （3/6 位十六进制），其它属性/样式一律保持转义，防 XSS
+    text = re.sub(
+        r'&lt;span style="(color|background-color):(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)"&gt;',
+        r'<span style="\1:\2">', text)
+    text = re.sub(r"&lt;/span&gt;", "</span>", text)
     # 3) 图片 / 链接（本批笔记无图片，仍支持）
     def img(m):
         alt, url = m.group(1), m.group(2).strip()
@@ -95,6 +101,7 @@ def plain_inline(text):
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"(\*\*|__|~~)(.+?)\1", r"\2", text, flags=re.S)
     text = re.sub(r"</?(?:u|sup|sub)>", "", text)
+    text = re.sub(r"</?span(?:\s[^>]*)?>", "", text)
     text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", text)
     return text.strip()
 

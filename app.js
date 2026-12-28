@@ -367,6 +367,10 @@ function renderInlinePreview(text) {
   });
   text = escapeHtml(text);
   text = text.replace(/&lt;(\/?)(u|sup|sub)&gt;/g, '<$1$2>');
+  // 白名单还原颜色 span：仅 style="color:#hex" / "background-color:#hex"（3/6 位十六进制）
+  text = text.replace(/&lt;span style=&quot;(color|background-color):(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)&quot;&gt;/g,
+    '<span style="$1:$2">');
+  text = text.replace(/&lt;\/span&gt;/g, '</span>');
   text = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1">');
   text = text.replace(/\[([^\]]+)\]\((https?:[^)]+|#[^)]*|\/[^)]*)\)/g,
     '<a href="$2" target="_blank" rel="noopener">$1</a>');
@@ -1374,6 +1378,10 @@ document.querySelectorAll('.md-toolbar [data-md]').forEach((btn) => {
       menu.hidden = !menu.hidden;
       return;
     }
+    if (btn.dataset.md === 'color' || btn.dataset.md === 'bgcolor') {
+      toggleColorPanel(btn);
+      return;
+    }
     MD_ACTIONS[btn.dataset.md]();
   });
 });
@@ -1390,6 +1398,80 @@ document.addEventListener('click', (e) => {
     const menu = document.querySelector('.md-heading-menu');
     if (menu) menu.hidden = true;
   }
+  if (!e.target.closest('.md-color-wrap')) hideColorPanels();
+});
+
+/* 字体颜色 / 背景色：预设色板 + 自定义 + 清除，包裹为颜色 span */
+const MD_COLORS = ['#e03131', '#f08c00', '#e6b800', '#2f9e44', '#0ca678', '#1098ad',
+  '#1971c2', '#6741d9', '#c2255c', '#868e96', '#343a40', '#ffffff'];
+let mdSavedSel = null; // 打开面板时保存编辑区选区（自定义取色会转移焦点）
+function hideColorPanels() {
+  document.querySelectorAll('.md-color-panel').forEach((p) => { p.hidden = true; });
+}
+function toggleColorPanel(btn) {
+  const kind = btn.dataset.md; // color | bgcolor
+  const panel = document.querySelector('.md-color-panel[data-panel="' + kind + '"]');
+  const willOpen = panel.hidden;
+  hideColorPanels();
+  if (!willOpen) return;
+  const ta = editorEls.text;
+  mdSavedSel = { s: ta.selectionStart, e: ta.selectionEnd };
+  const r = btn.getBoundingClientRect();
+  panel.style.position = 'fixed';
+  panel.style.left = Math.max(8, Math.min(r.left, innerWidth - 184)) + 'px';
+  panel.style.top = (r.bottom + 6) + 'px';
+  panel.hidden = false;
+}
+function applyMdColor(kind, hex) {
+  const ta = editorEls.text;
+  const prop = kind === 'color' ? 'color' : 'background-color';
+  const { s, e } = mdSavedSel || { s: ta.selectionStart, e: ta.selectionEnd };
+  const value = ta.value;
+  const sel = value.slice(s, e);
+  hideColorPanels();
+  if (!hex) {
+    // 清除：去掉选区内的颜色 span 标签；选区正好被 span 包裹时连外层一起去
+    const openRe = new RegExp('<span style="' + prop + ':#[0-9a-fA-F]{3,6}">$');
+    const before = value.slice(0, s), after = value.slice(e);
+    const open = before.match(openRe);
+    if (open && after.startsWith('</span>')) {
+      mdReplace(s - open[0].length, e + 7, sel, s - open[0].length, s - open[0].length + sel.length);
+    } else {
+      const stripped = sel
+        .replace(new RegExp('<span style="' + prop + ':#[0-9a-fA-F]{3,6}">', 'g'), '')
+        .replace(/<\/span>/g, '');
+      mdReplace(s, e, stripped, s, s + stripped.length);
+    }
+    return;
+  }
+  const open = '<span style="' + prop + ':' + hex + '">';
+  // 选区本身已是同类颜色 span：只换颜色不嵌套
+  const inner = sel.match(new RegExp('^<span style="' + prop + ':#[0-9a-fA-F]{3,6}">([\\s\\S]*)</span>$'));
+  if (inner) {
+    mdReplace(s, e, open + inner[1] + '</span>', s + open.length, s + open.length + inner[1].length);
+    return;
+  }
+  const text = sel || (kind === 'color' ? '彩色文字' : '高亮文字');
+  mdReplace(s, e, open + text + '</span>', s + open.length, s + open.length + text.length);
+}
+document.querySelectorAll('.md-color-panel').forEach((panel) => {
+  const kind = panel.dataset.panel;
+  panel.innerHTML =
+    '<span class="md-swatches">' + MD_COLORS.map((c) =>
+      '<button type="button" class="md-swatch" data-color="' + c +
+      '" title="' + c + '" style="background:' + c + '"></button>').join('') + '</span>' +
+    '<label class="md-color-custom"><input type="color" value="#e03131">自定义</label>' +
+    '<button type="button" class="md-color-clear">清除' +
+    (kind === 'color' ? '字体颜色' : '背景色') + '</button>';
+  panel.querySelectorAll('.md-swatch').forEach((sw) => {
+    sw.addEventListener('mousedown', (ev) => ev.preventDefault());
+    sw.addEventListener('click', () => applyMdColor(kind, sw.dataset.color));
+  });
+  const picker = panel.querySelector('input[type="color"]');
+  picker.addEventListener('change', () => applyMdColor(kind, picker.value));
+  const clear = panel.querySelector('.md-color-clear');
+  clear.addEventListener('mousedown', (ev) => ev.preventDefault());
+  clear.addEventListener('click', () => applyMdColor(kind, null));
 });
 
 
