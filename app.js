@@ -723,9 +723,11 @@ els.tabbar.addEventListener('contextmenu', (e) => {
   ];
   const copyItem = postMatch
     ? '<button type="button" data-copy-md="1">复制为 MD 格式</button>' : '';
-  tabMenu.innerHTML = copyItem + items.map(([label], i) =>
+  const itemBtn = (label, i) =>
     '<button type="button" data-i="' + i + '"' + (items[i][2] ? ' disabled' : '') + '>' +
-    label + (label === '关闭' && isHome ? '（首页常驻）' : '') + '</button>').join('');
+    label + (label === '关闭' && isHome ? '（首页常驻）' : '') + '</button>';
+  tabMenu.innerHTML = itemBtn(items[0][0], 0) + copyItem +
+    items.slice(1).map(([label], j) => itemBtn(label, j + 1)).join('');
   tabMenu.hidden = false;
   const mw = 190, mh = (items.length + (postMatch ? 1 : 0)) * 34 + 8;
   tabMenu.style.left = Math.min(e.clientX, innerWidth - mw - 8) + 'px';
