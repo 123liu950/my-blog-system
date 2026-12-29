@@ -1,20 +1,26 @@
 [
   {
-    "slug": "langgraph",
-    "name": "LangGraph",
-    "desc": "LangGraph 教程笔记：图编排、状态管理与 Agent 模式",
-    "order": 2
-  },
-  {
     "slug": "langchain",
     "name": "LangChain",
     "desc": "LangChain 教程笔记：模型、链、RAG 与 Agent 实战",
     "order": 1
   },
   {
+    "slug": "langgraph",
+    "name": "LangGraph",
+    "desc": "LangGraph 教程笔记：图编排、状态管理与 Agent 模式",
+    "order": 20
+  },
+  {
     "slug": "mcp",
     "name": "MCP",
     "desc": "",
-    "order": 99
+    "order": 40
+  },
+  {
+    "slug": "note",
+    "name": "note",
+    "desc": "代码中相关的注解",
+    "order": 60
   }
 ]
