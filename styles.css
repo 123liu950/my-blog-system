@@ -1,6 +1,7 @@
 /* 代码回音 — VSCode 编辑器式界面：活动栏 + 侧边栏 + 标签页 + 状态栏。
    三主题：light（VSCode Light）/ dark（Dark+）/ eye（护眼米黄）。扁平、细边框、小圆角。 */
 
+:root { --article-font-scale: 1; }
 :root, [data-theme="light"] {
   --bg: #ffffff; --bg-editor: #ffffff;
   --activity-bg: #2c2c2c; --activity-fg: #a8a8a8; --activity-active: #ffffff;
@@ -192,8 +193,55 @@ body.sidebar-collapsed .sidebar { display: none; }
 }
 .editor-tab .tab-close:hover { background: var(--hover); opacity: 1; }
 
-.main { flex: 1; overflow-y: auto; min-height: 0; }
+.editor-body { flex: 1; display: flex; min-height: 0; min-width: 0; }
+.main { flex: 1; overflow-y: auto; min-height: 0; min-width: 0; }
 .main-inner { max-width: 1100px; margin: 0 auto; padding: 28px 32px 64px; }
+
+/* 文章页右侧工具区：桌面常驻，移动端收进 Aa 按钮打开的浮层 */
+.article-tools {
+  flex: none; width: 152px; overflow-y: auto; padding: 14px 12px;
+  background: var(--sidebar-bg); color: var(--sidebar-fg);
+  border-left: 1px solid var(--border);
+}
+.article-tools-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3);
+}
+.article-tools-close {
+  display: none; width: 36px; height: 36px; place-items: center;
+  border-radius: 4px; font-size: 22px; line-height: 1; color: var(--text-2);
+}
+.article-tools-close:hover { background: var(--hover); color: var(--text); }
+.article-tool-section { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.article-tool-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  font-size: 13px; font-weight: 600;
+}
+.article-tool-row output { font-family: var(--mono); font-size: 13px; color: var(--accent); }
+.font-scale-controls { display: flex; align-items: center; gap: 5px; margin: 10px 0; }
+.font-scale-btn {
+  flex: none; width: 30px; height: 32px; border: 1px solid var(--border-strong);
+  border-radius: 4px; background: var(--card); color: var(--text);
+  font-size: 13px; font-weight: 600;
+}
+.font-scale-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.font-scale-btn:disabled { opacity: .45; cursor: not-allowed; }
+.font-scale-controls input[type="range"] {
+  flex: 1; min-width: 0; height: 32px; margin: 0; cursor: pointer;
+  accent-color: var(--accent);
+}
+.font-scale-reset {
+  width: 100%; min-height: 32px; padding: 5px 8px;
+  border: 1px solid var(--border-strong); border-radius: 4px;
+  background: var(--card); color: var(--text-2); font-size: 12.5px;
+}
+.font-scale-reset:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.font-scale-reset:disabled { opacity: .5; cursor: default; }
+.article-tool-hint { margin: 10px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-3); }
+.article-tools-toggle { display: none; }
+@media (max-width: 1180px) and (min-width: 901px) {
+  .article-tools { width: 136px; padding-inline: 10px; }
+}
 .loading, .load-error { color: var(--text-3); padding: 24px 0; }
 .load-error { color: var(--danger); }
 
@@ -315,6 +363,18 @@ body.sidebar-collapsed .sidebar { display: none; }
 .tok-num { color: var(--tok-num); } .tok-com { color: var(--tok-com); font-style: italic; }
 .tok-fn { color: var(--tok-fn); } .tok-type { color: var(--tok-type); }
 .tok-builtin { color: var(--tok-builtin); } .tok-deco { color: var(--tok-deco); }
+
+/* 文章字体缩放：正文、标题、表格与代码等比缩放，不影响界面和编辑器预览 */
+.body-card .note-title { font-size: calc(27px * var(--article-font-scale)); }
+.body-card .note-body { font-size: calc(16.5px * var(--article-font-scale)); }
+.body-card .note-body h1 { font-size: calc(25px * var(--article-font-scale)); }
+.body-card .note-body h2 { font-size: calc(21px * var(--article-font-scale)); }
+.body-card .note-body h3 { font-size: calc(18px * var(--article-font-scale)); }
+.body-card .note-body h4, .body-card .note-body h5, .body-card .note-body h6 {
+  font-size: calc(16.5px * var(--article-font-scale));
+}
+.body-card .note-body table { font-size: calc(14.5px * var(--article-font-scale)); }
+.body-card .code-block pre code { font-size: calc(14px * var(--article-font-scale)); }
 
 /* 按钮 / 管理 */
 .action-btn {
@@ -438,6 +498,25 @@ body.sidebar-collapsed .sidebar { display: none; }
   .action-btn { min-height: 44px; }
   .btn-small { min-height: 40px; }
   .status-context { display: none; }
+  .body-card .note-title { font-size: calc(23px * var(--article-font-scale)); }
+  .article-tools {
+    position: fixed; right: 12px; bottom: 156px; z-index: 68;
+    width: min(300px, calc(100vw - 24px)); max-height: calc(100dvh - 176px);
+    padding: 14px 16px 16px; border: 1px solid var(--border-strong);
+    border-radius: 8px; box-shadow: var(--shadow);
+  }
+  body:not(.article-tools-open) .article-tools { display: none; }
+  .article-tools-close { display: grid; }
+  .article-tool-section { margin-top: 10px; }
+  .font-scale-btn { width: 44px; height: 44px; font-size: 15px; }
+  .font-scale-controls input[type="range"] { height: 44px; }
+  .font-scale-reset { min-height: 44px; font-size: 13.5px; }
+  .article-tools-toggle {
+    display: grid; place-items: center; position: fixed; right: 14px; bottom: 96px; z-index: 68;
+    width: 52px; height: 52px; border: 1px solid var(--accent); border-radius: 8px;
+    background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow);
+    font-size: 17px; font-weight: 700;
+  }
   .editor-grid { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .editor-title { max-width: calc(100vw - 170px); }
 }
@@ -445,6 +524,7 @@ body.sidebar-collapsed .sidebar { display: none; }
   .main-inner { padding: 14px 10px 44px; }
   .hero h1 { font-size: 24px; }
   .note-title { font-size: 21px; }
+  .body-card .note-title { font-size: calc(21px * var(--article-font-scale)); }
   .prev-next { grid-template-columns: 1fr; }
   .pn-next { text-align: left; }
   #statusCount { display: none; }

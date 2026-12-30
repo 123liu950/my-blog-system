@@ -11,6 +11,7 @@ const els = {
   outlineList: $('outlineList'),
   searchInput: $('searchInput'), searchResults: $('searchResults'), toast: $('toast'),
   statusCount: $('statusCount'), statusContext: $('statusContext'),
+  articleTools: $('articleTools'), articleToolsToggle: $('articleToolsToggle'),
 };
 const editorEls = {
   modal: $('editorModal'), title: $('editorTitle'), status: $('editorStatus'),
@@ -781,13 +782,74 @@ $('statusEdit').addEventListener('click', () => { if (state.currentPost) openEdi
 function updateStatusEdit() {
   $('statusEdit').hidden = !(state.currentPost && els.main.scrollTop > 240);
 }
+
+/* 文章工具区：字体缩放（80%–150%，默认 100%，记住上次选择） */
+const FONT_SCALE_MIN = 80;
+const FONT_SCALE_MAX = 150;
+const FONT_SCALE_STEP = 5;
+function normalizeFontScale(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 100;
+  const snapped = Math.round(n / FONT_SCALE_STEP) * FONT_SCALE_STEP;
+  return Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, snapped));
+}
+let articleFontScale = 100;
+try {
+  articleFontScale = normalizeFontScale(localStorage.getItem('blog-article-font-scale') || 100);
+} catch (e) {}
+function applyArticleFontScale(value, save) {
+  articleFontScale = normalizeFontScale(value);
+  document.documentElement.style.setProperty(
+    '--article-font-scale', String(articleFontScale / 100));
+  $('fontScaleRange').value = String(articleFontScale);
+  $('fontScaleValue').textContent = articleFontScale + '%';
+  $('fontScaleDown').disabled = articleFontScale <= FONT_SCALE_MIN;
+  $('fontScaleUp').disabled = articleFontScale >= FONT_SCALE_MAX;
+  $('fontScaleReset').disabled = articleFontScale === 100;
+  if (save) {
+    try { localStorage.setItem('blog-article-font-scale', String(articleFontScale)); } catch (e) {}
+  }
+}
+applyArticleFontScale(articleFontScale, false);
+$('fontScaleRange').addEventListener('input', (e) => applyArticleFontScale(e.target.value, true));
+$('fontScaleDown').addEventListener('click', () =>
+  applyArticleFontScale(articleFontScale - FONT_SCALE_STEP, true));
+$('fontScaleUp').addEventListener('click', () =>
+  applyArticleFontScale(articleFontScale + FONT_SCALE_STEP, true));
+$('fontScaleReset').addEventListener('click', () => applyArticleFontScale(100, true));
+
+function closeArticleTools() {
+  document.body.classList.remove('article-tools-open');
+  els.articleToolsToggle.setAttribute('aria-expanded', 'false');
+  els.articleToolsToggle.setAttribute('aria-label', '打开文章工具');
+}
+function updateArticleToolsVisibility() {
+  const isPost = !!(state.route && state.route.name === 'post');
+  els.articleTools.hidden = !isPost;
+  els.articleToolsToggle.hidden = !isPost;
+  if (!isPost) closeArticleTools();
+}
+els.articleToolsToggle.addEventListener('click', () => {
+  const open = document.body.classList.toggle('article-tools-open');
+  els.articleToolsToggle.setAttribute('aria-expanded', String(open));
+  els.articleToolsToggle.setAttribute('aria-label', open ? '关闭文章工具' : '打开文章工具');
+});
+$('articleToolsClose').addEventListener('click', closeArticleTools);
+document.addEventListener('click', (e) => {
+  if (document.body.classList.contains('article-tools-open') &&
+      !els.articleTools.contains(e.target) &&
+      !els.articleToolsToggle.contains(e.target)) {
+    closeArticleTools();
+  }
+});
+
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     setPanel('search');
     els.searchInput.focus(); els.searchInput.select();
   }
-  if (e.key === 'Escape') closeSidebarMobile();
+  if (e.key === 'Escape') { closeSidebarMobile(); closeArticleTools(); }
 });
 
 /* ---------------- 前台页面 ---------------- */
@@ -903,6 +965,7 @@ function route() {
   document.querySelectorAll('.act-btn[data-route]').forEach((b) =>
     b.classList.toggle('active', b.dataset.route === routeHash(state.route)));
   syncTabs(); renderCatTree(); renderTagCloud(); renderStatus(); updateStatusEdit();
+  updateArticleToolsVisibility();
   const r = state.route;
   if (r.name === 'home') renderHome();
   else if (r.name === 'category') renderCategory(r.category);

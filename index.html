@@ -13,6 +13,10 @@
   try {
     var t = localStorage.getItem('blog-theme');
     if (t === 'light' || t === 'dark' || t === 'eye') document.documentElement.dataset.theme = t;
+    var fs = Number(localStorage.getItem('blog-article-font-scale'));
+    if (fs >= 80 && fs <= 150) {
+      document.documentElement.style.setProperty('--article-font-scale', String(fs / 100));
+    }
   } catch (e) {}
 </script>
 </head>
@@ -75,11 +79,33 @@
   <!-- 编辑区 -->
   <div class="editor-area">
     <div id="tabbar" class="tabbar" role="tablist" aria-label="打开的页面"></div>
-    <main class="main" id="mainScroll">
-      <div class="main-inner" id="view">
-        <p class="loading">正在加载…</p>
-      </div>
-    </main>
+    <div class="editor-body">
+      <main class="main" id="mainScroll">
+        <div class="main-inner" id="view">
+          <p class="loading">正在加载…</p>
+        </div>
+      </main>
+      <aside id="articleTools" class="article-tools" aria-label="文章工具" hidden>
+        <div class="article-tools-head">
+          <span>工具</span>
+          <button id="articleToolsClose" class="article-tools-close" type="button" aria-label="关闭文章工具">×</button>
+        </div>
+        <section class="article-tool-section" aria-labelledby="fontSizeLabel">
+          <div class="article-tool-row">
+            <span id="fontSizeLabel">字体大小</span>
+            <output id="fontScaleValue" for="fontScaleRange">100%</output>
+          </div>
+          <div class="font-scale-controls">
+            <button id="fontScaleDown" class="font-scale-btn" type="button" aria-label="减小文章字体" title="减小字体">A−</button>
+            <input id="fontScaleRange" type="range" min="80" max="150" step="5" value="100" aria-label="文章字体大小">
+            <button id="fontScaleUp" class="font-scale-btn" type="button" aria-label="放大文章字体" title="放大字体">A+</button>
+          </div>
+          <button id="fontScaleReset" class="font-scale-reset" type="button">恢复 100%</button>
+          <p class="article-tool-hint">只影响文章正文，设置会自动记住。</p>
+        </section>
+      </aside>
+      <button id="articleToolsToggle" class="article-tools-toggle" type="button" aria-label="打开文章工具" aria-controls="articleTools" aria-expanded="false" hidden>Aa</button>
+    </div>
   </div>
 
   <!-- 状态栏 -->
