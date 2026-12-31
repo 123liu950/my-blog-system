@@ -559,7 +559,6 @@ function setActiveOutline(id) {
 }
 let spyRaf = null;
 els.main.addEventListener('scroll', () => {
-  updateStatusEdit();
   if (spyRaf) return;
   spyRaf = requestAnimationFrame(() => {
     spyRaf = null;
@@ -780,7 +779,8 @@ $('statusTheme').addEventListener('click', cycleTheme);
 $('statusRedeploy').addEventListener('click', () => redeploy());
 $('statusEdit').addEventListener('click', () => { if (state.currentPost) openEditorFor(state.currentPost); });
 function updateStatusEdit() {
-  $('statusEdit').hidden = !(state.currentPost && els.main.scrollTop > 240);
+  /* 文章页常显「编辑正文」，不再等滚动；非文章页隐藏 */
+  $('statusEdit').hidden = !state.currentPost;
 }
 
 /* 文章工具区：字体缩放（80%–150%，默认 100%，记住上次选择） */
