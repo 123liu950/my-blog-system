@@ -22,5 +22,11 @@
     "name": "note",
     "desc": "代码中相关的注解",
     "order": 60
+  },
+  {
+    "slug": "uv",
+    "name": "uv",
+    "desc": "Python 包管理和项目管理工具",
+    "order": 80
   }
 ]
